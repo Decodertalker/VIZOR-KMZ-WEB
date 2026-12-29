@@ -1,9 +1,9 @@
 /* Service worker: la app y los datos funcionan sin internet; los mosaicos del mapa se guardan al verlos */
-const VERSION = 'v56';
+const VERSION = 'v57';
 const SHELL = 'shell-' + VERSION;
 const TILES = 'tiles-v1';
 const ASSETS = [
-  './', 'index.html', 'css/app.css', 'js/app.js', 'js/map.js', 'js/kml.js', 'js/db.js', 'js/vector.js', 'js/geo.js', 'js/excel.js', 'js/config.js', 'js/cloud.js',
+  './', 'index.html', 'css/app.css', 'css/modern.css', 'js/app.js', 'js/map.js', 'js/kml.js', 'js/db.js', 'js/vector.js', 'js/geo.js', 'js/excel.js', 'js/config.js', 'js/cloud.js',
   'lib/jszip.min.js', 'data/seed.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
 const TILE_HOSTS = /(basemaps\.cartocdn\.com|arcgisonline\.com|tile\.openstreetmap\.org)$/;

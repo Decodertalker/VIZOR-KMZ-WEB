@@ -1,0 +1,25 @@
+VIZOR G 3.38 (versionCode 57)
+
+ORDEN PARA PUBLICAR
+1. Haz copia de seguridad de la base de datos en Supabase.
+2. Sube el proyecto a GitHub (publica la web y compila el APK).
+3. Actualiza TODOS los teléfonos al APK 3.38. Hazlo antes del paso 4: la app nueva identifica el equipo
+   de otra forma y, si el SQL ya estuviera activo, el técnico quedaría como "equipo nuevo".
+4. Ejecuta supabase/12_un_equipo_por_tecnico.sql en Supabase (SQL Editor).
+5. Prueba con un técnico: entrar en su teléfono (funciona) y en otro (debe rechazarlo).
+
+UN EQUIPO POR TÉCNICO
+- El primer equipo que entra después del paso 4 queda registrado.
+- Administrador principal: Administración > (técnico) > Equipos permitidos (liberar o permitir hasta 5).
+- En la web, borrar los datos del navegador cuenta como equipo nuevo.
+
+MAPAS
+- Google Maps (mapa, satélite, satélite con calles). Se quitaron OpenStreetMap, Esri y la descarga de mosaicos.
+- Sin internet: mapa de calles .pmtiles si está cargado (Menú > Mapa sin conexión); si no, solo tus datos.
+- Para obtener el .pmtiles de tu zona: herramienta "pmtiles extract" sobre un mapa base de Protomaps.
+
+MEDICIÓN
+- Reserva, extremos, subidas y máximo (botón Ajustes). Guardar en orden o caja, con OTDR.
+- Tocar un punto y luego su nueva posición; tocar el punto pequeño del centro de un tramo inserta otro.
+- Compartir por WhatsApp o KML, seguir rutas, pausa y filtro de saltos GPS.
+- No mide con la pantalla apagada.

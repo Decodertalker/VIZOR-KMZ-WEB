@@ -1,0 +1,50 @@
+/* Vizor G 3.38: capa visual. Contraste para trabajar al sol, superficies sólidas (más fluidas que el desenfoque) y movimiento corto. */
+:root{--panel:#111c2e;--solid:#111c2e;--solid2:#1a2840;--ease:cubic-bezier(.22,1,.36,1);--shadow:0 2px 6px rgba(3,10,22,.28),0 14px 34px rgba(3,10,22,.26)}
+:root[data-theme=light]{--panel:#fff;--solid:#fff;--solid2:#eef2f6;--line:#d8e0ea;--text:#0d1b2e;--muted:#4a586e;--accent:#047857;--node:#a85800;--shadow:0 1px 3px rgba(13,27,46,.14),0 10px 28px rgba(13,27,46,.12)}
+.glass,.pill{backdrop-filter:none;-webkit-backdrop-filter:none}
+button{transition:transform .14s var(--ease),background-color .18s,border-color .18s,opacity .18s;touch-action:manipulation}
+button:active:not(:disabled){transform:scale(.96)}
+button:disabled,.btn[disabled]{opacity:.4;cursor:default;box-shadow:none}
+:focus-visible{outline:3px solid var(--user);outline-offset:2px}
+
+.search{min-width:0}
+#q::-webkit-search-cancel-button{display:none}
+.sheet:not([hidden]),#measureBar:not([hidden]){animation:sheetIn .3s var(--ease)}
+@keyframes sheetIn{from{translate:0 28px;opacity:.3}}
+.modal{animation-duration:.32s;animation-timing-function:var(--ease)}
+.modal .menu-item,.modal .opt{animation:itemIn .3s var(--ease) both}
+@keyframes itemIn{from{translate:0 8px;opacity:0}}
+
+#toast{top:auto;bottom:calc(var(--sheet-h) + 16px + var(--safe-b));max-width:min(88vw,420px);text-align:center;z-index:60}
+.mgroup{margin:18px 6px 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.menu-item{min-height:56px}
+.menu-item:hover{background:var(--solid2)}
+
+.evfilter{display:flex;flex-wrap:wrap;gap:6px}
+.evfilter button{min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--solid2);color:var(--text)}
+.evfilter button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.modal input:not([type=checkbox]):not([type=radio]):not([type=file]),.modal select,.modal textarea{border:1px solid var(--line);border-radius:12px;background:var(--solid2);color:var(--text);font:inherit;font-size:16px;min-height:46px;padding:10px 12px;width:100%}
+
+#measureBar .mhead>div{flex:1;min-width:0}
+#mCable{display:block;font-size:14px;font-weight:600;color:var(--accent)}
+#mWarn{display:block;font-style:normal;font-size:13px;font-weight:600;color:var(--danger)}
+#measureBar .mrow{display:flex;gap:8px;flex-wrap:wrap}
+#measureBar .mrow .btn{flex:1}
+#measureBar [hidden]{display:none}
+#measureBar{max-height:56vh;overflow:auto}
+
+@media (orientation:landscape) and (max-height:500px){
+  .sheet{left:12px;transform:none;width:330px;max-width:45vw;max-height:calc(100% - 80px);overflow:auto}
+  #measureBar{max-height:calc(100% - 24px)}
+  #fabs{bottom:calc(10px + var(--safe-b));gap:6px}
+  #fabs button{width:46px;height:46px}
+  #toast{bottom:12px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* panel de medición compacto */
+#measureBar .mrow{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:0;padding:0;margin:0}
+#measureBar .mrow .btn{min-width:0;padding-left:8px;padding-right:8px;font-size:13px}
+#measureBar .btn{min-height:40px;height:40px}
+#measureBar{row-gap:6px}
+body:has(#modalRoot .modal) #toast{bottom:auto;top:calc(12px + var(--safe-t))}

@@ -42,9 +42,9 @@
   };
   try { Object.assign(S, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'), { sel: null }); } catch (e) { }
   if (S.gRaster === undefined) S.gRaster = !!(navigator.brave || /OPR\//.test(navigator.userAgent));   // Brave y Opera GX bloquean/alteran WebGL: Google va en modo compatible (se puede cambiar en Mapa y capas)
-  if (!S.gdef) { S.gdef = 1; if (window.CAJAS_GKEY || S.gkey) S.base = 'gmap'; }   // Google Maps como mapa por defecto (una sola vez; después se respeta lo que elijan)
+  S.res = Object.assign({ pct: 10, end: 10, up: 0, max: 0, snap: false }, S.res || {});
   function saveSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ layers: S.layers, base: S.base, theme: S.theme, themeMode: S.themeMode, radius: S.radius, gkey: S.gkey || '', nbMode: S.nbMode, autoOrd: S.autoOrd, gdef: S.gdef, gRaster: !!S.gRaster })); } catch (e) { }
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ layers: S.layers, base: S.base, theme: S.theme, themeMode: S.themeMode, radius: S.radius, gkey: S.gkey || '', nbMode: S.nbMode, autoOrd: S.autoOrd, gdef: S.gdef, gRaster: !!S.gRaster, res: S.res })); } catch (e) { }
   }
 
   const lightMap = () => S.base === 'light' || S.base === 'esri' || S.theme === 'light';
@@ -83,17 +83,14 @@
   }
 
   const BASES = {
-    dark: { label: 'Oscuro', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19, filter: 'invert(1) hue-rotate(180deg) brightness(.92) contrast(.95) saturate(.8)', attr: '© OpenStreetMap', bg: '#0b1220', grid: 'rgba(255,255,255,.045)' },
-    light: { label: 'Calles', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19, attr: '© OpenStreetMap', bg: '#e9edf2', grid: 'rgba(20,30,50,.06)' },
-    esri: { label: 'Calles Esri (colores suaves)', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', maxZoom: 19, attr: 'Esri, HERE, Garmin, OpenStreetMap', bg: '#e9edf2', grid: 'rgba(20,30,50,.06)' },
-    sat: { label: 'Satélite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxZoom: 19, ph: true, attr: 'Esri, Maxar, Earthstar Geographics', bg: '#101820', grid: 'rgba(255,255,255,.05)' },
-    sath: { label: 'Satélite con nombres', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', overlay: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', ovMax: 18, maxZoom: 19, ph: true, attr: 'Esri, Maxar, Earthstar Geographics', bg: '#101820', grid: 'rgba(255,255,255,.05)' },
     gmap: { label: 'Google Maps · Mapa', google: true, gtype: 'roadmap', attr: '' },
     gsat: { label: 'Google Maps · Satélite', google: true, gtype: 'satellite', attr: '' },
     ghyb: { label: 'Google Maps · Satélite con calles', google: true, gtype: 'hybrid', attr: '' },
-    vec: { label: 'Calles sin conexión', vector: true, attr: '© OpenStreetMap · Protomaps' },
-    none: { label: 'Sin mapa (solo datos)', url: null, attr: 'Modo sin mapa base', bg: null, grid: null }
+    vec: { label: 'Mapa de calles sin conexión', vector: true, attr: '© OpenStreetMap · Protomaps' },
+    none: { label: 'Solo datos (sin conexión)', url: null, attr: 'Modo sin mapa base', bg: null, grid: null }
   };
+
+  if (!BASES[S.base]) S.base = 'gmap';   // ajustes guardados con mapas que ya no existen
 
   let COL = {};
   function readColors() {
@@ -104,7 +101,7 @@
     document.documentElement.dataset.theme = S.theme;
     const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = S.theme === 'light' ? '#e8edf3' : '#0b1220';
     readColors(); if (VEC) VEC.setTheme(S.theme);
-    const b = BASES[S.base] || BASES.dark;
+    const b = BASES[S.base] || BASES.gmap;
     map.bg = b.bg || (S.theme === 'light' ? '#e8edf3' : '#0b1220');
     map.grid = b.grid || (S.theme === 'light' ? 'rgba(20,30,50,.07)' : 'rgba(255,255,255,.05)');
     map.invalidate();
@@ -130,10 +127,9 @@
       const t = sunTimes(new Date(), p.lat, p.lon), now = Date.now();
       th = now >= t.rise.getTime() && now < t.set.getTime() ? 'light' : 'dark';
     }
-    const baseWas = S.base, themeWas = S.theme;
+    const themeWas = S.theme;
     S.theme = th;
-    if (S.base === 'dark' || S.base === 'light') S.base = th === 'dark' ? 'dark' : 'light';
-    if (S.base !== baseWas) applyBase(); else if (S.theme !== themeWas) applyTheme();
+    if (S.theme !== themeWas) applyTheme();
   }
   const THEME_LABEL = { auto: 'Automático (sol)', light: 'Claro', dark: 'Oscuro' };
 
@@ -145,7 +141,7 @@
     if (gLoading) return gLoading;
     gLoading = new Promise((res, rej) => {
       window.__gmReady = () => res();
-      window.gm_authFailure = () => { DBG('gm_authFailure'); toast('La clave de Google Maps no es válida o no tiene activada “Maps JavaScript API”', 5000); if (BASES[S.base] && BASES[S.base].google) { S.base = 'dark'; saveSettings(); } applyBase(); };
+      window.gm_authFailure = () => { DBG('gm_authFailure'); toast('La clave de Google Maps no es válida o no tiene activada “Maps JavaScript API”', 5000); S.gBad = true; applyBase(); };
       const sc = document.createElement('script');
       sc.crossOrigin = 'anonymous';   // así el navegador muestra el texto real de los errores de Google en el registro
       sc.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&callback=__gmReady&v=weekly&language=es';
@@ -177,47 +173,57 @@
       '<label class="field"><span>CLAVE API</span><input id="gK" value="' + esc(S.gkey || '') + '" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
       '<div class="btnrow"><button class="btn" id="gC">' + (S.gkey ? 'Quitar clave' : 'Cancelar') + '</button><button class="btn accent" id="gS">' + ic('check') + 'Guardar</button></div>');
     hydrate(m);
-    m.querySelector('#gC').onclick = () => { if (S.gkey) { S.gkey = ''; if (BASES[S.base].google) S.base = 'dark'; saveSettings(); applyBase(); } closeModal(); };
+    m.querySelector('#gC').onclick = () => { if (S.gkey) { S.gkey = ''; if (BASES[S.base].google) saveSettings(); applyBase(); } closeModal(); };
     m.querySelector('#gS').onclick = () => {
       const v = m.querySelector('#gK').value.trim(); if (v.length < 20) { toast('La clave parece incompleta'); return; }
       S.gkey = v; saveSettings(); closeModal(); if (!BASES[S.base].google) S.base = 'gmap'; saveSettings(); applyBase();
     };
   }
   /* ---------- mapa de calles sin conexión (vectorial) ---------- */
-  const VEC_URL = 'mapa/norte.pmtiles';
-  let VEC = null, vecTried = false;
+  const VEC_URL = 'mapa/norte.pmtiles', USER_MAP = 'mapa/usuario.pmtiles';
+  let VEC = null, vecTried = false, vecUser = false;
   async function ensureVector() {
-    if (!vecTried) { vecTried = true; VEC = await Vec.openVector(VEC_URL); }
+    if (!vecTried) {
+      vecTried = true; vecUser = false;
+      try { const r = window.caches && await (await caches.open('mapa-v1')).match(USER_MAP); if (r) { VEC = await Vec.openBlob(await r.blob()); vecUser = !!VEC; } } catch (e) { }
+      if (!VEC) VEC = await Vec.openVector(VEC_URL);
+    }
     if (VEC) VEC.setTheme(S.theme === 'light' ? 'light' : 'dark');
     return !!VEC;
   }
+  async function loadUserMap(file) {
+    if (!file) return;
+    if (!('caches' in window)) { toast('Este equipo no permite guardar mapas', 4000); return; }
+    busy('Guardando mapa sin conexión…');
+    try {
+      await Vec.openBlob(file, true);   // valida el formato antes de guardar
+      await (await caches.open('mapa-v1')).put(USER_MAP, new Response(file));
+      VEC = null; vecTried = false; await ensureVector(); await applyBase(); toast('Mapa sin conexión listo', 3000);
+    } catch (e) { toast('No se pudo usar el archivo: ' + e.message, 5000); }
+    idle();
+  }
   const isOffline = () => !navigator.onLine || S.netBad;
   let lastMode = '';
+  function dropGoogle() { if (gmap) { map.detachGoogle(); $('#gmap').hidden = true; } }
+  async function offlineBase() {
+    dropGoogle(); map.setSource(null);
+    if (await ensureVector()) { map.setVector(VEC); $('#attrib').textContent = BASES.vec.attr; }
+    else { map.setVector(null); $('#attrib').textContent = 'Sin conexión: solo tus datos'; }
+    applyTheme();
+  }
   async function applyBase() {
-    let b = BASES[S.base] || BASES.dark;
-    const auto = isOffline() && !b.vector;
-    if (b.vector || auto) {
-      if (await ensureVector()) {
-        if (gmap) { map.detachGoogle(); $('#gmap').hidden = true; }
-        map.setSource(null); map.setVector(VEC); $('#attrib').textContent = BASES.vec.attr; applyTheme();
-        if (auto && lastMode !== 'vec-auto') toast('Sin conexión: se activó el mapa de calles sin internet', 3500);
-        lastMode = auto ? 'vec-auto' : 'vec'; return;
+    const b = BASES[S.base] || BASES.gmap;
+    if (b.google && !isOffline() && !S.gBad) {
+      map.setSource(null); map.setVector(null);
+      if (await useGoogle(b.gtype)) {
+        $('#attrib').textContent = ''; applyTheme();
+        if (lastMode === 'auto-off') toast('Conexión recuperada: Google Maps', 2500);
+        lastMode = 'online'; netState(); return;
       }
-      if (b.vector) { toast('Esta versión no trae el mapa de calles sin conexión', 4000); b = BASES.dark; }
     }
-    map.setVector(null);
-    if (lastMode === 'vec-auto' && !auto) toast('Conexión recuperada: mapa en línea', 2500);
-    lastMode = 'online';
-    if (b.google) {
-      if (!(window.google && window.google.maps) && !gmap) {   // mientras carga Google se ve el mapa propio (así no queda en blanco)
-        const f = BASES.dark; map.setSource({ url: f.url, maxZoom: f.maxZoom, minZoom: 0, filter: f.filter || '' }); $('#attrib').textContent = f.attr; applyTheme();
-      }
-      if (await useGoogle(b.gtype)) { map.setSource(null); $('#attrib').textContent = ''; applyTheme(); return; }
-      b = BASES.dark;
-    }
-    if (gmap) { map.detachGoogle(); $('#gmap').hidden = true; }
-    map.setSource(b.url ? { url: b.url, overlay: b.overlay || null, ovMax: b.ovMax, maxZoom: b.maxZoom, minZoom: 0, filter: b.filter || '', ph: !!b.ph, r2: !!b.r2 } : null);
-    $('#attrib').textContent = b.attr; applyTheme();
+    if (b.vector && !(await ensureVector())) toast('Aún no hay un mapa sin conexión cargado. Agrégalo desde el menú', 4000);
+    if (b.url === null) { dropGoogle(); map.setSource(null); map.setVector(null); $('#attrib').textContent = b.attr; applyTheme(); lastMode = 'none'; return; }
+    await offlineBase(); lastMode = b.google ? 'auto-off' : 'vec'; netState();
   }
   /* ---------- utilidades geográficas ---------- */
   function hav(lat1, lon1, lat2, lon2) {
@@ -429,9 +435,11 @@
     if (L.cajas) {
       const r = z < 11 ? 2.2 : z < 13 ? 3.2 : z < 15 ? 4.6 : z < 17 ? 6.5 : 8;
       const sets = { caja: [], nodo: [], nueva: [] }, edited = [];
+      const seen = z < 14 ? new Set() : null;   // alejado: un solo punto por celda de pantalla (menos trabajo, misma imagen)
       for (const p of S.pts) {
         if (p.mx < b.x0 || p.mx > b.x1 || p.my < b.y0 || p.my > b.y1) continue;
         const x = (p.mx - m.cx) * s + m.w / 2, y = (p.my - m.cy) * s + m.h / 2;
+        if (seen && p !== sel) { const cell = Math.round(x / r) * 8192 + Math.round(y / r); if (seen.has(cell)) continue; seen.add(cell); }
         sets[kindOf(p)].push(p, x, y); if (p.st === 'edit') edited.push(x, y);
       }
       for (const k of ['caja', 'nodo', 'nueva']) {
@@ -474,18 +482,20 @@
       ctx.beginPath(); ctx.arc(x, y, 6, 0, 6.2832); ctx.fillStyle = '#fff'; ctx.fill();
     }
 
-    // medición
+    // medición: un punto con p[2] = 1 empieza un tramo aparte (lo caminado en pausa no cuenta)
     if (S.meas.pts.length) {
       const pts = S.meas.pts.map(p => m.toScreen(p[1], p[0]));
-      ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+      ctx.beginPath(); pts.forEach((p, i) => i && !S.meas.pts[i][2] ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
       ctx.strokeStyle = '#ff4d9d'; ctx.lineWidth = 4; ctx.stroke();
-      if (S.meas.live && S.pos) {  // tramo en vivo: del último punto a donde estás
+      if (S.meas.live && !S.meas.paused && S.pos) {
         const lp = S.meas.pts[S.meas.pts.length - 1], a0 = m.toScreen(lp[1], lp[0]), b0 = m.toScreen(S.pos.lat, S.pos.lon);
-        ctx.save(); ctx.setLineDash([8, 7]); ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(b0[0], b0[1]); ctx.strokeStyle = '#ff4d9d'; ctx.lineWidth = 4; ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.setLineDash([8, 7]); ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(b0[0], b0[1]); ctx.stroke(); ctx.restore();
       }
       pts.forEach((p, i) => {
-        ctx.beginPath(); ctx.arc(p[0], p[1], 6, 0, 6.2832); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#ff4d9d'; ctx.lineWidth = 3; ctx.stroke();
-        if (i && Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 46) pill(ctx, fmtD(hav(S.meas.pts[i - 1][1], S.meas.pts[i - 1][0], S.meas.pts[i][1], S.meas.pts[i][0])), (p[0] + pts[i - 1][0]) / 2, (p[1] + pts[i - 1][1]) / 2 - 12, '#ff4d9d');
+        const q = pts[i - 1], long = i && !S.meas.pts[i][2] && Math.hypot(p[0] - q[0], p[1] - q[1]) > 46;
+        if (long && !S.meas.live) { ctx.beginPath(); ctx.arc((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 5, 0, 6.2832); ctx.fillStyle = '#ff4d9d'; ctx.fill(); }   // toca para insertar un punto
+        ctx.beginPath(); ctx.arc(p[0], p[1], i === S.meas.sel ? 11 : 6, 0, 6.2832); ctx.fillStyle = i === S.meas.sel ? '#ffd23f' : '#fff'; ctx.fill(); ctx.strokeStyle = '#ff4d9d'; ctx.lineWidth = 3; ctx.stroke();
+        if (long) pill(ctx, fmtD(segLen(i)), (p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 16, '#ff4d9d');
       });
     }
 
@@ -563,24 +573,15 @@
     return 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')';
   }
   map.onDraw = draw;
-  // Si hay "señal" pero no llegan mosaicos, tratamos la red como caída y probamos cada 25 s
-  let probeT = 0;
-  map.onNetBad = () => {
-    if (S.netBad || !navigator.onLine || S.probing) return;
-    // antes de pasar al mapa sin internet se comprueba de verdad la conexión (varios mosaicos pueden fallar solo porque no existen)
-    S.probing = true; const im0 = new Image(); let fin = false;
-    const verdict = ok => { if (fin) return; fin = true; S.probing = false; if (!ok) setNetBad(); };
-    im0.onload = () => verdict(true); im0.onerror = () => verdict(false); setTimeout(() => verdict(false), 6000);
-    im0.src = 'https://tile.openstreetmap.org/0/0/0.png?_=' + Date.now();
-  };
-  function setNetBad() {
-    if (S.netBad || !navigator.onLine) return; S.netBad = true; netState(); applyBase();
-    clearInterval(probeT);
-    probeT = setInterval(() => {
-      const im = new Image(); const done = ok => { if (ok && S.netBad) { S.netBad = false; clearInterval(probeT); netState(); applyBase(); } };
-      im.onload = () => done(true); im.onerror = () => done(false); im.src = 'https://tile.openstreetmap.org/0/0/0.png?_=' + Date.now();
-    }, 25000);
-  };
+  // Cada 25 s se comprueba que de verdad haya internet (a veces hay señal pero no datos) y se cambia de mapa solo
+  const ping = () => new Promise(res => { const im = new Image(); const t = setTimeout(() => res(false), 8000); im.onload = () => { clearTimeout(t); res(true); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = 'https://maps.gstatic.com/mapfiles/transparent.png?_=' + Date.now(); });
+  let pingFails = 0;
+  setInterval(async () => {
+    if (document.hidden || !navigator.onLine || !(BASES[S.base] || {}).google) return;
+    const ok = await ping(); pingFails = ok ? 0 : pingFails + 1;
+    if (ok && (S.netBad || S.gBad || lastMode === 'auto-off')) { S.netBad = false; S.gBad = false; applyBase(); }
+    else if (pingFails >= 2 && !S.netBad) { S.netBad = true; netState(); applyBase(); }
+  }, 25000);
 
 
   /* ---------- toques en el mapa ---------- */
@@ -598,10 +599,7 @@
   map.onTap = (px, py) => {
     hideResults();
     if (S.pick) return;
-    if (S.meas.on) {
-      const h = hitPoint(px, py), ll = h ? { lat: h.c[1], lon: h.c[0] } : map.fromScreen(px, py);
-      S.meas.pts.push([ll.lon, ll.lat]); updateMeasure(); return;
-    }
+    if (S.meas.on) { measureTap(px, py); return; }
     const ht = hitTeam(px, py); if (ht) { openUserDetail(ht); return; }
     const he = hitEval(px, py); if (he) { openEvalDetail(he); return; }
     const h = hitPoint(px, py);
@@ -632,7 +630,7 @@
     items.push(['share', 'Copiar enlace de Google Maps', async () => { toast(await copyText(gUrl) ? 'Enlace copiado' : 'No se pudo copiar'); }]);
     items.push(['map', 'Abrir en Google Maps', () => openExt('geo:' + lat.toFixed(6) + ',' + lon.toFixed(6) + '?q=' + lat.toFixed(6) + ',' + lon.toFixed(6), gUrl)]);
     items.push(['nav', 'Ir con Waze', () => openExt('waze://?ll=' + lat + ',' + lon + '&navigate=yes', 'https://waze.com/ul?ll=' + lat + ',' + lon + '&navigate=yes&zoom=17')]);
-    if (!f) items.push(['ruler', S.meas.on ? 'Medir: sumar este punto' : 'Medir desde aquí', () => { if (!S.meas.on) startMeasure(null); S.meas.pts.push([lon, lat]); updateMeasure(); }]);
+    if (!f) items.push(['ruler', S.meas.on ? 'Medir: sumar este punto' : 'Medir desde aquí', () => { if (!S.meas.on) startMeasure(null); S.meas.pts.push([lon, lat]); S.meas.saved = false; updateMeasure(); }]);
     if (!f && adm) items.push(['plus', 'Agregar caja aquí', () => { const nn = nearest({ lat, lon }, 1)[0]; openForm(null, { n: '', muni: nn && nn[0] < 5000 ? nn[1].g[0] || '' : '', cab: nn && nn[0] < 5000 ? nn[1].g.slice(1).join(' › ') : '', lat: lat.toFixed(6), lon: lon.toFixed(6), d: '' }); }]);
     if (adm && f) items.push(['trash', 'Eliminar esta caja', async () => { if (await confirmBox('¿Eliminar ' + f.n + '?', 'Se quitará también en la web y en los teléfonos.', 'Eliminar', true)) { await removeFeats([f]); deselect(); toast('Caja eliminada'); } }, true]);
     if (S.pin) items.push(['x', 'Quitar el marcador', clearPin]);
@@ -653,7 +651,7 @@
     if (b && b.google && gmap && Date.now() - (S._gRe || 0) > 40000) {   // primer intento: crear Google de nuevo con la vista correcta
       S._gRe = Date.now(); try { console.warn('Google desincronizado: se recrea'); map.detachGoogle(); $('#gmap').innerHTML = ''; gmap = null; await useGoogle(b.gtype); return; } catch (e) { }
     }
-    toast('Google Maps no está siguiendo bien la cámara: se usa el mapa satelital propio', 5000); S.base = 'sat'; saveSettings(); applyBase();
+    if (!S.gRaster) { S.gRaster = true; saveSettings(); map.detachGoogle(); $('#gmap').innerHTML = ''; gmap = null; applyBase(); toast('Google Maps pasa a modo compatible', 4000); }
   };
   map.onUserMove = () => { S.userMoved = true; if (S.follow) { S.follow = false; $('#btnLocate').classList.remove('on'); } };
   map.onMoveEnd = () => { if (!S.pos) updateNearby(); };
@@ -953,52 +951,157 @@
     m.querySelector('#mmLine').onclick = () => { S.showLine = !S.showLine; closeModal(); map.invalidate(); };
     m.querySelector('#mmTrace').onclick = () => { closeModal(); startMeasure(f); };
   }
+  function newMeas(pts) { return { on: true, pts, sel: null, live: false, paused: false, saved: true, gps: false, gap: false, t: 0 }; }
   function startMeasure(f) {
     if (S.meas.live) stopLive();
-    S.meas = { on: true, pts: f ? [[f.c[0], f.c[1]]] : [] };
+    S.meas = newMeas(f ? [[f.c[0], f.c[1]]] : []);
     if (f && S.sel) { S.sel = null; S.selAreas = []; }
     hideResults(); layout(); updateMeasure();
     if (f) map.flyTo(f.c[1], f.c[0], Math.max(map.z, 17), 0.35);
-    toast(f ? 'Toca el mapa para marcar el recorrido desde la caja' : 'Toca el mapa para ir sumando metros', 3200);
+    toast(f ? 'Toca el mapa para marcar el recorrido desde la caja' : 'Toca el mapa para ir sumando metros. Toca un punto para moverlo', 3600);
   }
+  const segLen = i => { const a = S.meas.pts[i - 1], b = S.meas.pts[i]; return hav(a[1], a[0], b[1], b[0]); };
+  function traceLen() {
+    let t = 0; for (let i = 1; i < S.meas.pts.length; i++) if (!S.meas.pts[i][2]) t += segLen(i);
+    const lp = S.meas.pts[S.meas.pts.length - 1];
+    if (S.meas.live && !S.meas.paused && S.pos && lp) t += hav(lp[1], lp[0], S.pos.lat, S.pos.lon);
+    return t;
+  }
+  const cableLen = t => t > 0 ? t * (1 + S.res.pct / 100) + 2 * S.res.end + S.res.up : 0;
+  const mTxt = v => v > 0 ? fmtD(v) : '0 m';
   function updateMeasure() {
-    let t = 0; for (let i = 1; i < S.meas.pts.length; i++) t += hav(S.meas.pts[i - 1][1], S.meas.pts[i - 1][0], S.meas.pts[i][1], S.meas.pts[i][0]);
-    if (S.meas.live && S.pos && S.meas.pts.length) { const lp = S.meas.pts[S.meas.pts.length - 1]; t += hav(lp[1], lp[0], S.pos.lat, S.pos.lon); }
-    $('#mTotal').textContent = fmtD(t) === '—' ? '0 m' : fmtD(t);
-    const live = !!S.meas.live; $('#mLive').classList.toggle('live', live); $('#mLive').classList.toggle('accent', live); $('#mLive').lastChild.textContent = live ? 'Detener' : 'Medir en vivo';
-    $('#mSub').textContent = live ? (S.pos ? 'En vivo · GPS ±' + Math.round(S.pos.acc) + ' m' + (S.pos.acc > 25 ? ' (señal débil)' : '') : 'En vivo · buscando GPS…') : 'Metraje del trazado';
+    const t = traceLen(), c = cableLen(t), live = S.meas.live, acc = S.pos ? Math.round(S.pos.acc) : null;
+    $('#mTotal').textContent = (live ? '≈ ' : '') + mTxt(t);
+    $('#mCable').textContent = 'Cable a llevar: ' + mTxt(c);
+    const w = $('#mWarn'), over = S.res.max > 0 && c > S.res.max; w.hidden = !over; if (over) w.textContent = 'Supera el máximo de ' + fmtD(S.res.max);
+    $('#mLive').classList.toggle('accent', live); $('#mLive').lastChild.textContent = live ? 'Detener' : 'Medir caminando';
+    $('#mPause').hidden = !live; $('#mPause').textContent = S.meas.paused ? 'Reanudar' : 'Pausar';
+    $('#mDelPt').hidden = S.meas.sel == null;
+    $('#mSub').textContent = S.meas.sel != null ? 'Toca la nueva posición del punto' : live ? (S.meas.paused ? 'En pausa' : acc == null ? 'Buscando GPS…' : 'GPS ±' + acc + ' m · señal ' + (acc <= 10 ? 'buena' : acc <= 25 ? 'regular' : 'débil')) : 'Metraje del trazado';
     map.invalidate();
+  }
+  /* ---------- seguir las rutas de fibra ---------- */
+  function snapRoute(px, py) {
+    let best = null, bd = 24 * 24;
+    for (const l of S.lines) for (const seg of l.c) for (let i = 1; i < seg.length; i++) {
+      const a = map.toScreen(seg[i - 1][1], seg[i - 1][0]), b = map.toScreen(seg[i][1], seg[i][0]), dx = b[0] - a[0], dy = b[1] - a[1];
+      const k = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1))), d = (px - a[0] - k * dx) ** 2 + (py - a[1] - k * dy) ** 2;
+      if (d < bd) { bd = d; best = { seg, i, p: [seg[i - 1][0] + k * (seg[i][0] - seg[i - 1][0]), seg[i - 1][1] + k * (seg[i][1] - seg[i - 1][1])] }; }
+    }
+    return best;
+  }
+  function tapPoint(px, py) {
+    const h = hitPoint(px, py); if (h) return [h.c[0], h.c[1]];
+    if (S.res.snap && S.layers.rutas) { const r = snapRoute(px, py); if (r) return [r.p[0], r.p[1], 0, r]; }
+    const ll = map.fromScreen(px, py); return [ll.lon, ll.lat];
+  }
+  function measureTap(px, py) {
+    const M = S.meas, P = M.pts, scr = P.map(p => map.toScreen(p[1], p[0])), near = (x, y) => Math.hypot(px - x, py - y) < 20;
+    if (M.sel != null) { const n = tapPoint(px, py); n[2] = P[M.sel][2]; P[M.sel] = n; M.sel = null; M.saved = false; updateMeasure(); return; }
+    const i = scr.findIndex(q => near(q[0], q[1])); if (i >= 0 && !M.live) { M.sel = i; updateMeasure(); return; }
+    for (let k = 1; k < P.length && !M.live; k++) if (!P[k][2] && near((scr[k][0] + scr[k - 1][0]) / 2, (scr[k][1] + scr[k - 1][1]) / 2)) {
+      const ll = map.fromScreen(px, py); P.splice(k, 0, [ll.lon, ll.lat]); M.sel = k; M.saved = false; updateMeasure(); return;
+    }
+    const n = tapPoint(px, py), prev = P[P.length - 1], a = prev && prev[3], b = n[3];
+    if (a && b && a.seg === b.seg && a.i !== b.i) {   // dos puntos sobre la misma ruta: se copian sus curvas
+      const fwd = b.i > a.i; for (let k = a.i; fwd ? k < b.i : k > b.i; fwd ? k++ : k--) { const v = a.seg[fwd ? k : k - 1]; P.push([v[0], v[1]]); }
+    }
+    P.push(n); M.saved = false; updateMeasure();
   }
   let wakeLock = null;
   async function keepAwake(on) { try { if (on && navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); else if (wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (e) { } }
-  function stopLive() { if (S.meas.live) { S.meas.live = false; keepAwake(false); } }
-  function stopMeasure() { stopLive(); S.meas = { on: false, pts: [] }; layout(); map.invalidate(); }
+  // agrega el último tramo hasta donde estás, para que el total no baje al pausar o detener
+  function closeTail() {
+    const p = S.pos, last = S.meas.pts[S.meas.pts.length - 1];
+    if (S.meas.live && !S.meas.paused && p && last && p.acc <= 40 && hav(last[1], last[0], p.lat, p.lon) >= 1) S.meas.pts.push([p.lon, p.lat]);
+  }
+  function stopLive() { if (S.meas.live) { closeTail(); S.meas.live = false; S.meas.paused = false; keepAwake(false); } }
+  async function stopMeasure() {
+    if (!S.meas.saved && S.meas.pts.length > 1 && !(await confirmBox('¿Salir sin guardar?', 'El trazado se borrará.', 'Salir', true))) return;
+    stopLive(); S.meas = { on: false, pts: [] }; layout(); map.invalidate();
+  }
   // Medir caminando: cada vez que el GPS avanza lo suficiente se agrega un punto
   function measureStep() {
-    if (!S.meas.on || !S.meas.live || !S.pos) return;
-    const p = S.pos, last = S.meas.pts[S.meas.pts.length - 1];
-    if (p.acc > 40) { updateMeasure(); return; }  // señal muy mala: no se agregan puntos
-    if (!last) S.meas.pts.push([p.lon, p.lat]);
-    else if (hav(last[1], last[0], p.lat, p.lon) >= Math.max(4, Math.min(p.acc * 0.6, 12))) S.meas.pts.push([p.lon, p.lat]);
-    updateMeasure();
+    const M = S.meas; if (!M.on || !M.live || M.paused || !S.pos) return;
+    const p = S.pos, last = M.pts[M.pts.length - 1], now = Date.now();
+    if (p.acc > 40) { updateMeasure(); return; }
+    if (!last) M.pts.push([p.lon, p.lat]);
+    else if (M.gap) M.pts.push([p.lon, p.lat, 1]);
+    else {
+      const d = hav(last[1], last[0], p.lat, p.lon);
+      if (d < Math.max(4, Math.min(p.acc * 0.6, 12))) { updateMeasure(); return; }
+      if (M.t && d > 15 && d / Math.max(1, (now - M.t) / 1000) > 4) { updateMeasure(); return; }   // salto imposible a pie
+      M.pts.push([p.lon, p.lat]);
+    }
+    M.gap = false; M.t = now; M.gps = true; M.saved = false; updateMeasure();
   }
   $('#mGpsPt').onclick = async () => {
     if (!S.pos) { startGpsOnce(); toast('Esperando señal GPS… intenta de nuevo en unos segundos', 3000); return; }
     if (S.pos.acc > 50 && !(await confirmBox('Señal GPS débil', 'La precisión ahora es de ±' + Math.round(S.pos.acc) + ' m. ¿Agregar este punto igual?', 'Agregar'))) return;
-    S.meas.pts.push([S.pos.lon, S.pos.lat]); updateMeasure(); map.flyTo(S.pos.lat, S.pos.lon, Math.max(map.z, 18), 0.4, 400);
+    S.meas.pts.push([S.pos.lon, S.pos.lat]); S.meas.gps = true; S.meas.saved = false; updateMeasure(); map.flyTo(S.pos.lat, S.pos.lon, Math.max(map.z, 18), 0.4, 400);
     toast('Punto agregado en tu ubicación (±' + Math.round(S.pos.acc) + ' m)', 2200);
   };
   $('#mLive').onclick = () => {
-    if (S.meas.live) { stopLive(); updateMeasure(); toast('Medición en vivo detenida', 2000); return; }
+    if (S.meas.live) { stopLive(); updateMeasure(); toast('Medición detenida', 2000); return; }
     if (S.gpsDenied) { toast('Sin permiso de ubicación. Toca “GPS sin permiso” para activarlo', 4000); return; }
-    startGpsOnce(); S.meas.live = true; keepAwake(true);
+    startGpsOnce(); S.meas.live = true; S.meas.paused = false; S.meas.sel = null; S.meas.t = 0; keepAwake(true);
     S.follow = true; $('#btnLocate').classList.add('on');
     if (S.pos) map.flyTo(S.pos.lat, S.pos.lon, Math.max(map.z, 18), 0.4, 400);
-    toast('Camina el trayecto: se van marcando puntos con tu GPS. Toca Detener al terminar', 4500); measureStep(); updateMeasure();
+    toast('Camina el trayecto con la pantalla encendida y la app abierta', 4500); measureStep(); updateMeasure();
   };
+  $('#mPause').onclick = () => { if (S.meas.paused) { S.meas.paused = false; S.meas.gap = true; S.meas.t = 0; measureStep(); } else { closeTail(); S.meas.paused = true; } updateMeasure(); };
+
+  /* ---------- guardar, compartir y ajustes del metraje ---------- */
+  function metrajeText() {
+    const t = traceLen();
+    return 'Metraje ' + new Date().toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) + ' · trazado ' + mTxt(t) + ' · cable a llevar ' + mTxt(cableLen(t)) + ' · medido ' + (S.meas.gps ? 'con GPS' : 'sobre el mapa') + (Cloud.user() ? ' · ' + Cloud.user().name : '');
+  }
+  function saveMeasure() {
+    if (S.meas.pts.length < 2) { toast('Marca al menos dos puntos'); return; }
+    if (S.meas.live) { stopLive(); updateMeasure(); }
+    const ends = [S.meas.pts[0], S.meas.pts[S.meas.pts.length - 1]], text = metrajeText();
+    const dist = (lat, lon) => Math.min(...ends.map(p => hav(p[1], p[0], lat, lon)));
+    const boxes = S.pts.map(f => ({ f, d: dist(f.c[1], f.c[0]) })).filter(x => x.d < 30).sort((a, b) => a.d - b.d).slice(0, 2);
+    const evs = S.evals.filter(e => e.estado !== 'hecha').sort((a, b) => (a.lat == null ? 1e12 : dist(a.lat, a.lon)) - (b.lat == null ? 1e12 : dist(b.lat, b.lon))).slice(0, 15);
+    if (!boxes.length && !evs.length) { toast('No hay una orden pendiente ni una caja en los extremos. Usa Compartir', 4500); return; }
+    const m = modal('<h3>Guardar metraje</h3><p class="lead">' + esc(text) + '</p><label class="field"><span>GUARDAR EN</span><select id="msT">' +
+      evs.map((e, i) => '<option value="e' + i + '">Orden ' + esc(e.orden || '—') + ' · ' + esc(e.cliente || '') + '</option>').join('') +
+      boxes.map((x, i) => '<option value="b' + i + '">Caja ' + esc(x.f.n) + '</option>').join('') +
+      '</select></label><label class="field"><span>LECTURA OTDR (OPCIONAL)</span><input id="msO" placeholder="Ej. 142 m"></label><div class="btnrow"><button class="btn" id="msC">Cancelar</button><button class="btn accent" id="msS">Guardar</button></div>');
+    m.querySelector('#msC').onclick = closeModal;
+    m.querySelector('#msS').onclick = async () => {
+      const v = m.querySelector('#msT').value, o = m.querySelector('#msO').value.trim(), line = text + (o ? ' · OTDR ' + o : ''), k = +v.slice(1);
+      if (v[0] === 'e') { const e = evs[k]; e.nota = (e.nota ? e.nota + '\n' : '') + line; e.ts = Date.now(); await saveEvals(); }
+      else { const f = boxes[k].f; f.d = (f.d ? f.d + '\n' : '') + line; f.ts = Date.now(); if (f.st !== 'new') f.st = 'edit'; await DB.put(f); syncNow(); }
+      S.meas.saved = true; closeModal(); toast('Metraje guardado');
+    };
+  }
+  function shareMeasure() {
+    if (S.meas.pts.length < 2) { toast('Marca al menos dos puntos'); return; }
+    const text = metrajeText(), segs = [];
+    S.meas.pts.forEach((p, i) => { if (!i || p[2]) segs.push([]); segs[segs.length - 1].push(p[0].toFixed(6) + ',' + p[1].toFixed(6) + ',0'); });
+    const m = modal('<h3>Compartir metraje</h3><p class="lead">' + esc(text) + '</p><div class="btnrow"><button class="btn" id="shK">Archivo KML</button><button class="btn accent" id="shW">WhatsApp</button></div>');
+    m.querySelector('#shW').onclick = () => { const a = S.meas.pts[0]; openExt('https://wa.me/?text=' + encodeURIComponent(text + '\nhttps://maps.google.com/?q=' + a[1].toFixed(6) + ',' + a[0].toFixed(6))); S.meas.saved = true; };
+    m.querySelector('#shK').onclick = () => {
+      const kml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Metraje</name><Placemark><name>' + esc(mTxt(traceLen())) + '</name><description>' + esc(text) + '</description><MultiGeometry>' + segs.filter(x => x.length > 1).map(x => '<LineString><coordinates>' + x.join(' ') + '</coordinates></LineString>').join('') + '</MultiGeometry></Placemark></Document></kml>';
+      saveBlob(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), 'metraje.kml', true); S.meas.saved = true; closeModal();
+    };
+  }
+  function measureSettings() {
+    const F = (id, l, v) => '<label class="field"><span>' + l + '</span><input id="' + id + '" type="number" min="0" inputmode="decimal" value="' + v + '"></label>';
+    const m = modal('<h3>Ajustes de metraje</h3>' + F('mcP', 'RESERVA (%)', S.res.pct) + F('mcE', 'METROS EXTRA EN CADA EXTREMO', S.res.end) + F('mcU', 'SUBIDAS A POSTE (METROS EN TOTAL)', S.res.up) + F('mcM', 'MÁXIMO DE CABLE (0 = SIN AVISO)', S.res.max) +
+      '<button class="opt' + (S.res.snap ? ' on' : '') + '" id="mcS"><b>Seguir las rutas de fibra</b><span class="sw"></span></button><div class="btnrow"><button class="btn accent" id="mcOk">Listo</button></div>');
+    let snap = S.res.snap; m.querySelector('#mcS').onclick = e => { snap = !snap; e.currentTarget.classList.toggle('on', snap); };
+    m.querySelector('#mcOk').onclick = () => {
+      const n = id => Math.max(0, +m.querySelector('#' + id).value || 0);
+      S.res = { pct: n('mcP'), end: n('mcE'), up: n('mcU'), max: n('mcM'), snap }; saveSettings(); closeModal(); updateMeasure();
+    };
+  }
   $('#btnMeasure').onclick = () => S.meas.on ? stopMeasure() : startMeasure(null);
-  $('#mUndo').onclick = () => { S.meas.pts.pop(); updateMeasure(); };
-  $('#mClear').onclick = () => { S.meas.pts = []; updateMeasure(); };
+  $('#mUndo').onclick = () => { S.meas.pts.pop(); S.meas.sel = null; updateMeasure(); };
+  $('#mClear').onclick = () => { S.meas.pts = []; S.meas.sel = null; S.meas.saved = true; updateMeasure(); };
+  $('#mDelPt').onclick = () => { const i = S.meas.sel; if (i == null) return; const gap = S.meas.pts[i][2]; S.meas.pts.splice(i, 1); if (gap && S.meas.pts[i]) S.meas.pts[i][2] = 1; S.meas.sel = null; S.meas.saved = false; updateMeasure(); };
+  $('#mSave').onclick = saveMeasure; $('#mShare').onclick = shareMeasure; $('#mCfg').onclick = measureSettings;
   $('#mDone').onclick = stopMeasure;
   // Los cuadros se pueden mover libremente (web con mouse o ventana ancha). La posición se recuerda; doble clic en el encabezado para volver.
   function makeMovable(bar, K, handle) {
@@ -1126,10 +1229,10 @@
   $('#btnLayers').onclick = () => {
     const m = modal('<h3>Mapa y capas</h3><p class="lead">Elige el fondo y qué mostrar sobre el mapa.</p><div id="lyB"></div><div class="sep"></div><div id="lyL"></div><div class="legend"><span><i class="dot"></i>Caja</span><span><i class="dot nodo"></i>Nodo / cabina</span><span><i class="dot nueva"></i>Nueva</span></div>');
     const render = () => {
-      const keys = ['auto', 'dark', 'light', 'esri', 'sat', 'sath', 'gmap', 'gsat', 'ghyb', 'none'];
-      const lab = k => k === 'auto' ? 'Automático · día y noche' : BASES[k].label;
-      const sub = k => k === 'auto' ? '<small>Claro de día y oscuro de noche, según el sol</small>' : k === 'none' ? '<small>No descarga nada · ideal sin señal</small>' : k === 'gsat' ? '<small>Solo imagen, sin etiquetas de Google' + (map.googleMode() ? ' · modo ' + map.googleMode() : '') + '</small>' : k === 'ghyb' ? '<small>Con nombres de calles de Google (el zoom puede parpadear)</small>' : '';
-      const on = k => k === 'auto' ? (S.themeMode === 'auto' && (S.base === 'dark' || S.base === 'light')) : (k === 'dark' || k === 'light') ? (S.themeMode !== 'auto' && S.base === k) : S.base === k;
+      const keys = ['gmap', 'gsat', 'ghyb', 'vec', 'none'];
+      const lab = k => BASES[k].label;
+      const sub = k => k === 'vec' ? '<small>' + (VEC ? 'Calles guardadas en el equipo' : 'Carga un archivo .pmtiles desde el menú') + '</small>' : k === 'none' ? '<small>Tus cajas y rutas, sin fondo</small>' : k === 'ghyb' ? '<small>Imagen con nombres de calles</small>' : '';
+      const on = k => S.base === k;
       m.querySelector('#lyB').innerHTML = keys.map(k => '<button class="opt' + (on(k) ? ' on' : '') + '" data-b="' + k + '"><span class="rad"></span><div><b>' + lab(k) + '</b>' + sub(k) + '</div></button>').join('');
       if (BASES[S.base] && BASES[S.base].google) m.querySelector('#lyB').insertAdjacentHTML('beforeend', '<button class="opt' + (S.gRaster ? ' on' : '') + '" data-gr="1"><div><b>Google en modo compatible</b><small>Úsalo si los datos se desfasan al hacer zoom: Google maneja el zoom y los datos se muestran al terminar</small></div><span class="sw"></span></button>');
       const L = [['cajas', 'Cajas y nodos'], ['areas', 'Áreas de cobertura'], ['rutas', 'Rutas de fibra'], ['etiquetas', 'Nombres de las cajas']];
@@ -1154,11 +1257,7 @@
       if (ea) { if (S.evShow.size) S.evShow.clear(); else { techList.forEach(u => S.evShow.add(u.id)); } map.invalidate(); render(); }
       if (b) {
         const k = b.dataset.b;
-        // elegir un mapa a mano siempre se respeta: se descarta el aviso automático de "sin conexión"
-        S.netBad = false; clearInterval(probeT); map._fails = 0; map._okAt = performance.now(); netState();
-        if (k === 'auto') { S.themeMode = 'auto'; if (S.base !== 'dark' && S.base !== 'light') S.base = 'dark'; autoTheme(); }
-        else if (k === 'dark' || k === 'light') { S.themeMode = k; S.base = k; S.theme = k; applyBase(); }
-        else { S.base = k; if (k === 'esri') S.theme = 'light'; applyBase(); }
+        S.netBad = false; S.gBad = false; pingFails = 0; netState(); S.base = k; applyBase();
         saveSettings(); render();
       }
       if (l) { const k = l.dataset.l; S.layers[k] = k === 'evals' ? S.layers.evals === false : !S.layers[k]; saveSettings(); map.invalidate(); render(); }
@@ -1184,14 +1283,18 @@
       ...(isSuper() ? [['download', 'Exportar KMZ', 'Todo con tus cambios, listo para Google Earth', 'exp']] : []),
       ...(isT && NB && NB.testNotify ? [['chat', 'Probar notificaciones', 'Revisa permisos, batería y servidor y envía un aviso de prueba', 'nbtest']] : []),
       ...(isSuper() ? [['clip', 'Registro de diagnóstico', 'Copiar lo que carga el mapa para enviarlo a soporte', 'diag']] : []),
-      ['cloud', 'Guardar mosaicos de esta zona', 'Opcional: fondo en línea guardado para usar sin internet', 'off'],
       ['moon', 'Tema: ' + THEME_LABEL[S.themeMode], 'Toca para cambiar: automático, claro u oscuro', 'theme']
     ];
     if (installEv) items.push(['app', 'Instalar en el teléfono', 'Úsala como una app más', 'inst']);
-    items.push(['map', 'Mapa de calles sin conexión', VEC ? 'Incluido · se activa solo cuando no hay internet' : 'No incluido en esta versión', 'vecinfo']);
+    items.push(['map', 'Mapa sin conexión', VEC ? (vecUser ? 'Cargado · toca para reemplazarlo' : 'Incluido · toca para usar otro archivo') : 'Carga un archivo .pmtiles de tu zona', 'mapfile']);
+    $('#mapIn').onchange = e => { loadUserMap(e.target.files[0]); e.target.value = ''; };
     if (VEC && !NB && !S.vecSaved) items.push(['download', 'Descargar mapa de calles', 'Guarda el mapa de calles en este teléfono para usarlo sin internet', 'vecsave']);
-    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.37 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
-      items.map(i => '<button class="menu-item" data-a="' + i[3] + '"><span class="mi">' + ic(i[0]) + '</span><div><b>' + i[1] + '</b><small>' + i[2] + '</small></div></button>').join(''));
+    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.38 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
+      [['Trabajo diario', ['evals', 'asig', 'sync', 'mapfile']], ['Cajas y equipo', ['imp', 'exp', 'datos', 'admin', 'kmzlog']], ['Ajustes y sistema', null]].map((g, n, all) => {
+        const used = all.flatMap(x => x[1] || []), L = items.filter(i => g[1] ? g[1].includes(i[3]) : !used.includes(i[3]));
+        if (g[1]) L.sort((a, b) => g[1].indexOf(a[3]) - g[1].indexOf(b[3]));
+        return L.length ? '<h4 class="mgroup">' + g[0] + '</h4>' + L.map(i => '<button class="menu-item" data-a="' + i[3] + '"><span class="mi">' + ic(i[0]) + '</span><div><b>' + i[1] + '</b><small>' + esc(i[2]) + '</small></div></button>').join('') : '';
+      }).join(''));
     hydrate(m);
     m.onclick = async e => {
       const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a; closeModal();
@@ -1210,7 +1313,7 @@
       if (a === 'imp') $('#fileIn').click();
       if (a === 'exp') openExport();
       if (a === 'diag') openDiag();
-      if (a === 'off') openOffline();
+      if (a === 'mapfile') $('#mapIn').click();
       if (a === 'vecsave') { busy('Descargando mapa de calles…'); try { await Vec.save(VEC_URL); S.vecSaved = true; VEC = null; vecTried = false; await ensureVector(); toast('Mapa de calles guardado en el teléfono'); } catch (e) { toast('No se pudo descargar el mapa: ' + e.message, 4000); } idle(); }
       if (a === 'vecinfo') { await ensureVector(); toast(VEC ? 'Mapa de calles listo. Se usa solo, sin internet.' : 'Esta versión no trae el mapa de calles sin conexión', 4000); }
       if (a === 'theme') { S.themeMode = { auto: 'light', light: 'dark', dark: 'auto' }[S.themeMode]; saveSettings(); autoTheme(); toast('Tema: ' + THEME_LABEL[S.themeMode]); }
@@ -1219,13 +1322,14 @@
   }
 
   /* ---------- administrador principal · actualizaciones · KMZ subidos ---------- */
-  const APP_VER = '3.37', APP_CODE = 56;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
+  const APP_VER = '3.38', APP_CODE = 57;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
   // Enlaces de Google Drive -> descarga directa
   const driveDirect = u => { u = String(u || '').trim(); const m = u.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?(?:[^#]*&)?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/); return m ? 'https://drive.usercontent.google.com/download?id=' + m[1] + '&export=download&confirm=t' : u; };
   window.__loginInfo = () => {
     const ua = navigator.userAgent || '', mm = ua.match(/Android[^;)]*;\s*([^;)]+?)(?:\sBuild|[;)])/);
     const o = { kind: NB ? 'app' : 'web', device: (mm ? mm[1] : (/iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Otro')) + ' · ' + (/Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Navegador') };
     try { let d = localStorage.getItem('vz_did'); if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)); localStorage.setItem('vz_did', d); } o.did = d; } catch (e) { }
+    try { const a = NB && NB.deviceId && NB.deviceId(); if (a) o.did = 'a-' + a; } catch (e) { }   // Android: se mantiene al reinstalar
     o.ver = APP_VER;
     if (S.pos && Date.now() - (S.pos.t || Date.now()) < 120000) { o.lat = S.pos.lat; o.lon = S.pos.lon; o.acc = S.pos.acc; }
     return o;
@@ -1526,49 +1630,6 @@
   }
 
   /* ---------- mapa sin conexión ---------- */
-  function tilesFor(center, rKm, zmin, zmax) {
-    const out = [], dLat = rKm / 110.574, dLon = rKm / (111.32 * Math.cos(center.lat * D2R));
-    for (let z = zmin; z <= zmax; z++) {
-      const n = 2 ** z, x0 = Math.floor(Merc.mxOf(center.lon - dLon) * n), x1 = Math.floor(Merc.mxOf(center.lon + dLon) * n);
-      const y0 = Math.floor(Merc.myOf(center.lat + dLat) * n), y1 = Math.floor(Merc.myOf(center.lat - dLat) * n);
-      for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push([z, x, y]);
-    }
-    return out;
-  }
-  function openOffline() {
-    const b = BASES[S.base];
-    if (b && b.google) { toast('El mapa de Google no se puede guardar sin conexión. Elige Oscuro, Calles o Satélite en “Capas”.', 5000); return; }
-    if (!b || !b.url) { toast('Elige un mapa base (Oscuro, Calles o Satélite) en “Capas”'); return; }
-    if (!navigator.onLine) { toast('Necesitas conexión para descargar el mapa'); return; }
-    if (!('caches' in window)) { toast('Este navegador no permite guardar mapas'); return; }
-    const c = S.pos ? { lat: S.pos.lat, lon: S.pos.lon } : map.center(); let rad = 2, zmax = 17;
-    const m = modal('<h3>Mapa sin conexión</h3><p class="lead">Guarda el fondo (“' + esc(b.label) + '”) alrededor de ' + (S.pos ? 'tu ubicación' : 'el centro del mapa') + '. Las cajas, áreas y rutas ya funcionan sin internet.</p>' +
-      '<label class="field"><span>RADIO</span><select id="oR"><option value="1">1 km</option><option value="2" selected>2 km</option><option value="4">4 km</option></select></label>' +
-      '<label class="field"><span>DETALLE MÁXIMO</span><select id="oZ"><option value="16">Calles (zoom 16)</option><option value="17" selected>Casas (zoom 17)</option><option value="18">Máximo (zoom 18)</option></select></label>' +
-      '<p class="lead" id="oEst"></p><div class="bar" id="oBar" hidden><i></i></div><div class="btnrow"><button class="btn" id="oC">Cerrar</button><button class="btn accent" id="oGo">' + ic('cloud') + 'Descargar</button></div>');
-    hydrate(m);
-    const est = () => { rad = +m.querySelector('#oR').value; zmax = +m.querySelector('#oZ').value; const n = tilesFor(c, rad, 11, zmax).length; m.querySelector('#oEst').textContent = '≈ ' + n.toLocaleString('es') + ' mosaicos (≈ ' + Math.round(n * 18 / 1024 * 10) / 10 + ' MB). ' + (n > 1500 ? 'Es demasiado: reduce el radio o el detalle.' : ''); m.querySelector('#oGo').disabled = n > 1500; return n; };
-    m.querySelector('#oR').onchange = est; m.querySelector('#oZ').onchange = est; est();
-    let cancel = false; m.querySelector('#oC').onclick = () => { cancel = true; closeModal(); };
-    m.parentElement.querySelector('.scrim').onclick = () => { cancel = true; closeModal(); };
-    m.querySelector('#oGo').onclick = async () => {
-      const list = tilesFor(c, rad, 11, zmax), cache = await caches.open('tiles-v1'); let done = 0, fail = 0;
-      m.querySelector('#oBar').hidden = false; m.querySelector('#oGo').disabled = true;
-      const bar = m.querySelector('#oBar i'), txt = m.querySelector('#oEst');
-      let i = 0;
-      const worker = async () => {
-        while (i < list.length && !cancel) {
-          const [z, x, y] = list[i++], urls = [GeoMap.fill(b.url, z, x, y)]; if (b.overlay && z <= (b.ovMax || 18)) urls.push(GeoMap.fill(b.overlay, z, x, y));
-          for (const url of urls) { try { if (!(await cache.match(url, { ignoreVary: true }))) { const r = await fetch(url, { mode: 'cors' }); if (r.ok) await cache.put(url, r); else fail++; } } catch (e) { fail++; } }
-          done++; if (done % 8 === 0 || done === list.length) { bar.style.width = (done / list.length * 100) + '%'; txt.textContent = done.toLocaleString('es') + ' de ' + list.length.toLocaleString('es') + ' mosaicos…'; }
-        }
-      };
-      await Promise.all(Array.from({ length: 6 }, worker));
-      if (!cancel) { txt.textContent = fail ? 'Listo, con ' + fail + ' mosaicos que no se pudieron bajar.' : '¡Listo! Esta zona ya funciona sin conexión.'; m.querySelector('#oC').textContent = 'Cerrar'; }
-    };
-  }
-
-
   /* ---------- punto buscado (georreferencia) ---------- */
   function setPin(lat, lon) {
     deselect(); S.pin = { lat, lon }; S.userMoved = true; S.follow = false; $('#btnLocate').classList.remove('on');
@@ -2188,8 +2249,32 @@
     if (!sessionOn) { sessionOn = true; setInterval(() => cloudReport(true), 60000); setInterval(() => syncNow(), 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => syncNow(), 600); }); window.addEventListener('focus', () => setTimeout(() => syncNow(), 600)); window.addEventListener('online', () => setTimeout(() => syncNow(), 1500)); }
     updateCloudPill(); updateSyncPill(); $('#btnTeam').hidden = !isAdmin();
     Cloud.me().then(u => { $('#btnTeam').hidden = !isAdmin(); if (u.must_change) showLogin('change'); }).catch(() => { });
-    cloudReport(true); syncNow();
+    claimDevice().then(ok => { if (ok) { cloudReport(true); syncNow(); } });
     if (isAdmin() && S.team.on) teamPoll(true);
+  }
+  // Un equipo por técnico: el servidor decide; si falta el SQL o no hay internet, no se bloquea a nadie
+  async function claimDevice() {
+    try { const i = window.__loginInfo(); await Cloud.deviceClaim(i.did, i.device); return true; }
+    catch (e) {
+      if (e.code !== 'device_limit' && e.code !== 'device_required') return true;
+      const msg = e.message; await Cloud.logout(); stopSession(); showLogin(); toast(msg, 7000); return false;
+    }
+  }
+  async function openUserDevices(u) {
+    let r; try { r = await Cloud.deviceList(u.id); } catch (e) { toast(e.code === 'PGRST202' || e.code === 'http_404' ? 'Falta ejecutar el SQL 12 en Supabase' : Cloud.errText(e), 4000); return; }
+    const m = modal('<h3>Equipos de ' + esc(u.name) + '</h3><p class="lead">El técnico solo puede entrar en los equipos de esta lista. Libera uno para que pueda usar otro.</p>' +
+      '<label class="field"><span>EQUIPOS PERMITIDOS</span><select id="dvMax">' + [1, 2, 3, 4, 5].map(n => '<option' + (n === r.max ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
+      (r.devices.length ? r.devices.map(d => '<div class="urow"><div class="meta"><b>' + esc(d.label || 'Equipo') + '</b><small>Último acceso ' + esc(new Date(d.at).toLocaleString('es')) + '</small></div><button class="btn small danger" data-rel="' + esc(d.id) + '">Liberar</button></div>').join('') : '<p class="lead">Ningún equipo registrado todavía.</p>'));
+    m.querySelector('#dvMax').onchange = async e => { try { await Cloud.deviceMax(u.id, +e.target.value); toast('Límite guardado'); } catch (er) { toast(Cloud.errText(er)); } };
+    m.onclick = async e => {
+      const b = e.target.closest('[data-rel]'); if (!b) return;
+      try {
+        await Cloud.deviceRelease(u.id, b.dataset.rel);
+        const L = await Cloud.sessionsList().catch(() => []);
+        for (const x of L) if (x.username === u.username && !x.revoked_at) await Cloud.sessionClose(x.id);
+        toast('Equipo liberado y sesiones cerradas', 3000); openUserDevices(u);
+      } catch (er) { toast(Cloud.errText(er)); }
+    };
   }
   function stopSession() { teamPoll(false); updateSyncPill(); S.team = { on: false, list: [], t: 0 }; rep.last = null; rep.ok = null; $('#btnTeam').hidden = true; $('#btnTeam').classList.remove('on'); updateCloudPill(); map.invalidate(); }
 
@@ -2330,6 +2415,7 @@
       (isSuper() && u.login_at ? '<div><dt>Último inicio de sesión</dt><dd>' + fdate(u.login_at) + ' · ' + (u.login_kind === 'app' ? 'App Android' : u.login_kind === 'web' ? 'Web' : 'Dispositivo') + (u.login_device ? '<br>' + esc(u.login_device) : '') + (u.login_ip ? '<br>IP ' + esc(u.login_ip) : '') + '</dd></div>' : '') +
       '<div><dt>Última ubicación</dt><dd>' + ago(u.updated_at) + (has ? ' · ±' + Math.round(u.acc || 0) + ' m' + (d ? ' · a ' + d + ' de ti' : '') : '') + '</dd></div>' + (has ? '<div><dt>Coordenadas</dt><dd>' + coordTxt(u.lat, u.lon) + '</dd></div>' : '') + '</div>' +
       '<div class="d-actions"><button class="btn waze" id="udW"' + (has ? '' : ' disabled') + '>' + ic('nav') + 'Ir con Waze</button><button class="btn" id="udMap"' + (has ? '' : ' disabled') + '>' + ic('pin') + 'Ver en el mapa</button></div>' +
+      (isSuper() && u.role === 'tecnico' ? '<button class="btn wide" id="udDv" style="margin-bottom:6px">' + ic('team') + 'Equipos permitidos</button>' : '') +
       (isSuper() ? '<button class="btn wide" id="udLg" style="margin-bottom:6px">' + ic('pin') + 'Historial de inicios de sesión</button>' : '') +
       (isAdmin() && canEditUser(u, self) ? '<button class="btn wide" id="udEd" style="margin-bottom:6px">' + ic('user') + 'Editar perfil</button>' : '') +
       (isAdmin() && !canEditUser(u, self) ? '<p class="lead">Solo el administrador principal puede modificar a otros administradores.</p>' : '') +
@@ -2340,6 +2426,7 @@
     q('#udMap').onclick = async () => { closeModal(); if (!S.team.on) await teamToggle(true, false); S.userMoved = true; map.flyTo(u.lat, u.lon, Math.max(map.z, 16.5), 0.4); };
     q('#udBack').onclick = () => isAdmin() ? openAdmin() : closeModal();
     if (q('#udEd')) q('#udEd').onclick = () => openEditUser(u);
+    if (q('#udDv')) q('#udDv').onclick = () => openUserDevices(u);
     if (q('#udLg')) q('#udLg').onclick = () => openLogins(u);
     if (isAdmin() && q('#udPw')) {
       q('#udPw').onclick = () => {
@@ -2379,7 +2466,7 @@
 
   /* ---------- conexión ---------- */
   function netState() { const off = isOffline(); const p = $('#pillNet'); p.hidden = !off; p.lastChild.textContent = VEC && lastMode === 'vec-auto' ? 'Sin conexión · mapa sin internet' : 'Sin conexión'; }
-  window.addEventListener('online', () => { S.netBad = false; applyBase().then(netState); });
+  window.addEventListener('online', () => { S.netBad = false; S.gBad = false; pingFails = 0; applyBase().then(netState); });
   window.addEventListener('offline', () => { applyBase().then(netState); });
 
   /* ---------- arranque ---------- */

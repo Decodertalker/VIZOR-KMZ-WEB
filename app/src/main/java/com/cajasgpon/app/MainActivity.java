@@ -282,6 +282,11 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface
+        public String deviceId() {
+            return android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+        }
+
+        @JavascriptInterface
         public String takeGeo() {
             String g = pendingGeo;
             pendingGeo = "";

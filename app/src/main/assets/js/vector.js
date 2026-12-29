@@ -314,5 +314,11 @@
     try { return await new VectorMap(makeReader(url)).open(); } catch (e) { console.warn('Mapa vectorial no disponible:', e.message); return null; }
   }
 
-  g.Vec = { isSaved, save, openVector, VectorMap, PMTiles, parseMVT, build, tileId };
+  // Mapa cargado por el usuario desde un archivo
+  async function openBlob(blob, strict) {
+    try { return await new VectorMap(async (o, l) => new Uint8Array(await blob.slice(o, o + l).arrayBuffer())).open(); }
+    catch (e) { if (strict) throw e; return null; }
+  }
+
+  g.Vec = { openBlob, isSaved, save, openVector, VectorMap, PMTiles, parseMVT, build, tileId };
 })(window);

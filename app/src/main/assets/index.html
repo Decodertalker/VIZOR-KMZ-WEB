@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,6 +13,7 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/modern.css">
 </head>
 <body>
 <div id="app">
@@ -94,14 +95,21 @@
   </div>
 
   <div id="measureBar" class="glass" hidden>
-    <div class="mhead"><span id="mGrip" title="Arrastra para mover · doble clic para volver">⠿</span><div><small id="mSub">Metraje del trazado</small><b id="mTotal">0 m</b></div></div>
+    <div class="mhead"><span id="mGrip" title="Arrastra para mover · doble clic para volver">⠿</span><div><small id="mSub">Metraje del trazado</small><b id="mTotal">0 m</b><span id="mCable"></span><em id="mWarn" hidden></em></div>
+      <button class="btn ghost small" id="mCfg">Ajustes</button></div>
     <div class="mrow">
       <button class="btn small" id="mGpsPt"><i data-i="locate"></i>Punto con mi GPS</button>
-      <button class="btn small" id="mLive"><i data-i="nav"></i><span>Medir en vivo</span></button>
+      <button class="btn small" id="mLive"><i data-i="nav"></i><span>Medir caminando</span></button>
+      <button class="btn small" id="mPause" hidden>Pausar</button>
+      <button class="btn small danger" id="mDelPt" hidden>Borrar punto</button>
+    </div>
+    <div class="mrow">
+      <button class="btn small" id="mSave">Guardar</button>
+      <button class="btn small" id="mShare">Compartir</button>
     </div>
     <div class="mb-btns">
       <button class="btn ghost small" id="mUndo"><i data-i="undo"></i>Deshacer</button>
-      <button class="btn ghost small" id="mClear"><i data-i="trash"></i></button>
+      <button class="btn ghost small" id="mClear" aria-label="Borrar trazado"><i data-i="trash"></i></button>
       <button class="btn small accent" id="mDone"><i data-i="check"></i>Listo</button>
     </div>
   </div>
@@ -141,6 +149,7 @@
   <div id="modalRoot"></div>
   <div id="toast" role="status"></div>
   <input type="file" id="fileEval" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden>
+  <input type="file" id="mapIn" accept=".pmtiles" hidden>
   <input type="file" id="fileIn" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml" multiple hidden>
 </div>
 

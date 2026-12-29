@@ -27,7 +27,7 @@
   }
 
   const MSG = {
-    bad_credentials: 'Usuario o contraseña incorrectos', locked: 'Demasiados intentos. Espera 5 minutos e inténtalo otra vez',
+    device_limit: 'Tu usuario ya está registrado en otro equipo. Pide al administrador que lo libere', device_required: 'Actualiza la app para poder entrar', bad_credentials: 'Usuario o contraseña incorrectos', locked: 'Demasiados intentos. Espera 5 minutos e inténtalo otra vez',
     no_session: 'Tu sesión terminó. Entra de nuevo', session_replaced: 'Tu cuenta se abrió en otro dispositivo del mismo tipo (web o app). Esta sesión se cerró', session_closed: 'El administrador cerró tu sesión. Entra de nuevo', forbidden: 'Solo el administrador puede hacer esto',
     username_taken: 'Ese usuario ya existe', bad_username: 'El usuario debe tener 3 a 30 letras, números, punto, guion o guion bajo (sin espacios)',
     bad_name: 'Escribe el nombre completo', weak_password: 'La contraseña es muy corta (mínimo 8 para la tuya, 6 para una inicial)',
@@ -108,6 +108,10 @@
         return (await pbk(p, Uint8Array.from(o.salt.match(/../g).map(h => parseInt(h, 16))))) === o.hash;
       }
     },
+    deviceClaim: (did, label) => rpc('cj_device_claim', { p_token: tk(), p_did: did, p_label: label || null }),
+    deviceList: id => rpc('cj_device_list', { p_token: tk(), p_id: id }),
+    deviceRelease: (id, did) => rpc('cj_device_release', { p_token: tk(), p_id: id, p_did: did }),
+    deviceMax: (id, n) => rpc('cj_device_max', { p_token: tk(), p_id: id, p_max: n }),
     listUsers: () => rpc('cj_list_users', { p_token: tk() }),
     createUser: (username, name, code, role, pass) => rpc('cj_create_user', { p_token: tk(), p_username: username, p_name: name, p_code: code || '', p_role: role, p_pass: pass }),
     deleteUser: id => rpc('cj_delete_user', { p_token: tk(), p_id: id }),
