@@ -412,6 +412,27 @@
     if (a) a.onclick = () => run(() => Cloud.unblock(u.id), 'Usuario desbloqueado');
     if (c) c.onclick = () => run(() => Cloud.setCanCreate(u.id, !r.can_create), 'Permiso actualizado');
   }
+  /* ---------- enlaces dentro de la app (Android) ---------- */
+  const linksPending = () => { try { return !!(NB && NB.linksReady && !NB.linksReady()); } catch (e) { return false; } };
+  const openLinkSettings = () => { toast('Toca “Agregar vínculo” y marca decodertalker.github.io', 6000); NB.openLinkSettings(); };
+  /* ---------- novedades: se muestran dos veces a cada usuario y no vuelven a salir ---------- */
+  function showNews() {
+    const u = Cloud.user(); if (!u || $('#modalRoot').firstChild || !$('#login').hidden) return;
+    const key = 'vg_news_343_' + u.id;
+    let n = 0; try { n = +localStorage.getItem(key) || 0; } catch (e) { return; }
+    if (n >= 2) return;
+    try { localStorage.setItem(key, n + 1); } catch (e) { return; }
+    const item = (icon, title, text) => '<div class="news"><span class="mi">' + ic(icon) + '</span><div><b>' + title + '</b><small>' + text + '</small></div></div>';
+    const m = modal('<h3>Novedades de Vizor G</h3><p class="lead">Esto es lo nuevo en esta actualización.</p>' +
+      item('map', 'Mapas más claros', 'Google Maps por defecto y opciones para trabajar sin internet.') +
+      item('ruler', 'Medición mejorada', 'Arrastra los puntos, guarda el metraje y compártelo con un enlace.') +
+      item('layers', 'Más fácil de usar', 'Nuevo diseño, y las ventanas se cierran deslizando hacia abajo.') +
+      item('team', 'Servicio de mapas', 'Por la API de Google Maps, te recomendamos usar tu cuenta en tus equipos habituales. En otros, el acceso podría suspenderse; si pasa, avisa al administrador.') +
+      (linksPending() ? '<button class="btn wide" id="nwL">Abrir los enlaces en la app</button>' : '') +
+      '<button class="btn wide accent" id="nwOk">Entendido</button>');
+    m.querySelector('#nwOk').onclick = closeModal;
+    const l = m.querySelector('#nwL'); if (l) l.onclick = openLinkSettings;
+  }
   async function loadData() {
     let rows = await DB.all();
     if (!rows.length) {
@@ -526,21 +547,31 @@
     }
 
     placeHandles();
+    // líneas no activas: su color y su etiqueta
+    if (S.meas.on) S.meas.lines.forEach((l, k) => {
+      if (k === S.meas.cur || !l.pts.length) return;
+      const q = l.pts.map(p => m.toScreen(p[1], p[0]));
+      ctx.beginPath(); q.forEach((p, i) => i && !l.pts[i][2] ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.strokeStyle = lineColor(l); ctx.lineWidth = 4; ctx.stroke();
+      for (const p of q) { ctx.beginPath(); ctx.arc(p[0], p[1], 4, 0, 6.2832); ctx.fillStyle = lineColor(l); ctx.fill(); }
+      const end = q[q.length - 1]; if (q.length > 1) pill(ctx, lineName(l, k) + ' · ' + fmtD(lineLen(l.pts)), end[0], end[1] - 18, lineColor(l));
+    });
     // medición: un punto con p[2] = 1 empieza un tramo aparte (lo caminado en pausa no cuenta)
-    if (S.meas.pts.length) {
+    if (S.meas.on && S.meas.pts.length) {
+      const COLOR = lineColor(S.meas.lines[S.meas.cur]), al = S.meas.lines[S.meas.cur];
       const pts = S.meas.pts.map(p => m.toScreen(p[1], p[0]));
       ctx.beginPath(); pts.forEach((p, i) => i && !S.meas.pts[i][2] ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
-      ctx.strokeStyle = '#ff4d9d'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.strokeStyle = COLOR; ctx.lineWidth = 4; ctx.stroke();
       if (S.meas.live && !S.meas.paused && S.pos) {
         const lp = S.meas.pts[S.meas.pts.length - 1], a0 = m.toScreen(lp[1], lp[0]), b0 = m.toScreen(S.pos.lat, S.pos.lon);
         ctx.save(); ctx.setLineDash([8, 7]); ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(b0[0], b0[1]); ctx.stroke(); ctx.restore();
       }
       pts.forEach((p, i) => {
         const q = pts[i - 1], long = i && !S.meas.pts[i][2] && Math.hypot(p[0] - q[0], p[1] - q[1]) > 46;
-        if (long && !S.meas.live) { ctx.beginPath(); ctx.arc((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 5, 0, 6.2832); ctx.fillStyle = '#ff4d9d'; ctx.fill(); }   // toca para insertar un punto
-        ctx.beginPath(); ctx.arc(p[0], p[1], i === S.meas.sel ? 11 : 6, 0, 6.2832); ctx.fillStyle = i === S.meas.sel ? '#ffd23f' : '#fff'; ctx.fill(); ctx.strokeStyle = '#ff4d9d'; ctx.lineWidth = 3; ctx.stroke();
-        if (long) pill(ctx, fmtD(segLen(i)), (p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 16, '#ff4d9d');
+        if (long && !S.meas.live) { ctx.beginPath(); ctx.arc((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 5, 0, 6.2832); ctx.fillStyle = COLOR; ctx.fill(); }   // toca para insertar un punto
+        ctx.beginPath(); ctx.arc(p[0], p[1], i === S.meas.sel ? 11 : 6, 0, 6.2832); ctx.fillStyle = i === S.meas.sel ? '#ffd23f' : '#fff'; ctx.fill(); ctx.strokeStyle = COLOR; ctx.lineWidth = 3; ctx.stroke();
+        if (long) pill(ctx, fmtD(segLen(i)), (p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 16, COLOR);
       });
+      if (al.name) { const e = pts[pts.length - 1]; pill(ctx, al.name, e[0], e[1] - 20, COLOR); }
     }
 
     // equipo (solo administrador)
@@ -996,7 +1027,39 @@
     m.querySelector('#mmLine').onclick = () => { S.showLine = !S.showLine; closeModal(); map.invalidate(); };
     m.querySelector('#mmTrace').onclick = () => { closeModal(); startMeasure(f); };
   }
-  function newMeas(pts) { return { on: true, pts, sel: null, live: false, paused: false, saved: true, gps: false, gap: false, t: 0 }; }
+  const LINE_COLORS = ['#ff4d9d', '#ffd23f', '#3ec8ff', '#7ee04f', '#ff8a3d', '#b98cff'];
+  const lineColor = l => LINE_COLORS[l.c] || LINE_COLORS[0];
+  const lineName = (l, i) => l.name || 'Línea ' + (i + 1);
+  function newMeas(pts, lines) {
+    const M = { on: true, lines: lines || [{ pts, c: 0, name: '' }], cur: 0, sel: null, live: false, paused: false, saved: true, gps: false, gap: false, t: 0 };
+    Object.defineProperty(M, 'pts', { get: () => M.lines[M.cur].pts, set: v => { M.lines[M.cur].pts = v; } });
+    return M;
+  }
+  const lineLen = pts => { let t = 0; for (let i = 1; i < pts.length; i++) if (!pts[i][2]) t += hav(pts[i - 1][1], pts[i - 1][0], pts[i][1], pts[i][0]); return t; };
+  const drawnLines = () => S.meas.lines.map((l, i) => ({ l, i })).filter(x => x.l.pts.length > 1);
+  const curLen = i => i === S.meas.cur ? traceLen() : lineLen(S.meas.lines[i].pts);
+  function pickLine(i) { stopLive(); S.meas.cur = i; S.meas.sel = null; updateMeasure(); }
+  function addLine() {
+    stopLive(); const M = S.meas, used = M.lines.map(l => l.c);
+    let c = LINE_COLORS.findIndex((x, i) => !used.includes(i)); if (c < 0) c = M.lines.length % LINE_COLORS.length;
+    M.lines.push({ pts: [], c, name: '' }); pickLine(M.lines.length - 1); toast('Nueva línea: toca el mapa para marcarla', 2200);
+  }
+  function editLine() {
+    const M = S.meas, i = M.cur, l = M.lines[i]; let c = l.c;
+    const m = modal('<h3>Etiqueta y color</h3><label class="field"><span>ETIQUETA</span><input id="lnN" maxlength="40" placeholder="Ej. Acometida cliente Pérez" value="' + esc(l.name) + '"></label><div class="swatches">' +
+      LINE_COLORS.map((x, k) => '<button data-c="' + k + '" class="' + (k === c ? 'on' : '') + '" style="background:' + x + '" aria-label="Color ' + (k + 1) + '"></button>').join('') +
+      '</div><div class="btnrow">' + (M.lines.length > 1 ? '<button class="btn danger" id="lnD">Eliminar línea</button>' : '') + '<button class="btn accent" id="lnOk">Listo</button></div>');
+    m.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { c = +b.dataset.c; m.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); });
+    m.querySelector('#lnOk').onclick = () => { l.name = m.querySelector('#lnN').value.trim(); l.c = c; M.saved = false; closeModal(); updateMeasure(); };
+    const d = m.querySelector('#lnD'); if (d) d.onclick = () => { stopLive(); M.lines.splice(i, 1); M.cur = Math.max(0, i - 1); M.sel = null; M.saved = false; closeModal(); updateMeasure(); };
+  }
+  function lineChips() {
+    const M = S.meas;
+    $('#mLines').innerHTML = M.lines.map((l, i) => '<button data-l="' + i + '" class="' + (i === M.cur ? 'on' : '') + '"><i style="background:' + lineColor(l) + '"></i>' + esc(lineName(l, i)) + ' · ' + mTxt(curLen(i)) + '</button>').join('') + '<button data-l="add">+ Línea</button>';
+    $('#mName').textContent = 'Etiqueta y color';
+    const all = M.lines.reduce((t, l, i) => t + curLen(i), 0);
+    $('#mAll').hidden = M.lines.length < 2; $('#mAll').textContent = 'Todas las líneas: ' + mTxt(all);
+  }
   function startMeasure(f) {
     if (S.meas.live) stopLive();
     S.meas = newMeas(f ? [[f.c[0], f.c[1]]] : []);
@@ -1019,6 +1082,7 @@
     $('#mTotal').textContent = (live ? '≈ ' : '') + mTxt(t);
     $('#mCable').textContent = 'Cable a llevar: ' + mTxt(c);
     const w = $('#mWarn'), over = S.res.max > 0 && c > S.res.max; w.hidden = !over; if (over) w.textContent = 'Supera el máximo de ' + fmtD(S.res.max);
+    lineChips();
     $('#mLive').classList.toggle('accent', live); $('#mLive').lastChild.textContent = live ? 'Detener' : 'Medir caminando';
     $('#mPause').hidden = !live; $('#mPause').textContent = S.meas.paused ? 'Reanudar' : 'Pausar';
     $('#mDelPt').hidden = S.meas.sel == null;
@@ -1094,28 +1158,36 @@
   }
   /* ---------- enlace de una medición ---------- */
   function encodeMeasure() {
-    let la = 0, lo = 0; const d = [], g = [];
-    S.meas.pts.forEach((p, i) => { const a = Math.round(p[1] * 1e6), b = Math.round(p[0] * 1e6); d.push(a - la, b - lo); la = a; lo = b; if (p[2]) g.push(i); });
+    const L = drawnLines().map(({ l }) => {
+      let la = 0, lo = 0; const d = [], g = [];
+      l.pts.forEach((p, i) => { const a = Math.round(p[1] * 1e6), b = Math.round(p[0] * 1e6); d.push(a - la, b - lo); la = a; lo = b; if (p[2]) g.push(i); });
+      return { d, g, n: l.name, c: l.c };
+    });
     const R = S.meas.res || S.res, from = S.meas.from;
-    const o = { v: 1, d, g, r: [R.pct, R.end, R.up], by: (S.meas.saved && from ? from.by : (Cloud.user() || {}).name) || '', t: Date.now() };
+    const o = { v: 2, L, r: [R.pct, R.end, R.up], by: (S.meas.saved && from ? from.by : (Cloud.user() || {}).name) || '', t: Date.now() };
     return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
   const linkData = text => (String(text || '').match(/(?:#m=|vizorg:\/\/m\/)([A-Za-z0-9_-]{10,})/) || [])[1];
   function openSharedMeasure(code) {
     try {
       const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
-      if (o.v !== 1 || !Array.isArray(o.d) || o.d.length < 4 || o.d.length > 10000) throw new Error('formato');
-      let la = 0, lo = 0; const pts = [];
-      for (let i = 0; i < o.d.length; i += 2) {
-        la += +o.d[i]; lo += +o.d[i + 1]; const lat = la / 1e6, lon = lo / 1e6;
-        if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('coordenadas');
-        pts.push((o.g || []).includes(i / 2) ? [lon, lat, 1] : [lon, lat]);
-      }
+      const raw = o.v === 2 ? o.L : o.v === 1 ? [o] : null;   // v1: enlaces de una sola línea
+      if (!Array.isArray(raw) || !raw.length || raw.length > 20) throw new Error('formato');
+      const lines = raw.map(x => {
+        if (!Array.isArray(x.d) || x.d.length < 4 || x.d.length > 10000) throw new Error('formato');
+        let la = 0, lo = 0; const pts = [];
+        for (let i = 0; i < x.d.length; i += 2) {
+          la += +x.d[i]; lo += +x.d[i + 1]; const lat = la / 1e6, lon = lo / 1e6;
+          if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('coordenadas');
+          pts.push((x.g || []).includes(i / 2) ? [lon, lat, 1] : [lon, lat]);
+        }
+        return { pts, c: Math.max(0, Math.min(LINE_COLORS.length - 1, x.c | 0)), name: String(x.n || '').slice(0, 40) };
+      });
       stopLive(); closeModal(); deselect(); hideResults();
       const n = v => Math.max(0, +v || 0), r = o.r || [];
-      S.meas = Object.assign(newMeas(pts), { res: { pct: n(r[0]), end: n(r[1]), up: n(r[2]), max: 0 }, from: { by: String(o.by || '').slice(0, 60), t: +o.t || Date.now() } });
+      S.meas = Object.assign(newMeas(null, lines), { res: { pct: n(r[0]), end: n(r[1]), up: n(r[2]), max: 0 }, from: { by: String(o.by || '').slice(0, 60), t: +o.t || Date.now() } });
       S.follow = false; S.userMoved = true; layout(); updateMeasure();
-      const ys = pts.map(p => p[1]), xs = pts.map(p => p[0]);
+      const all = lines.flatMap(l => l.pts), ys = all.map(p => p[1]), xs = all.map(p => p[0]);
       map.fitBounds(Math.min(...ys), Math.min(...xs), Math.max(...ys), Math.max(...xs), 70);
       toast('Medición compartida abierta', 2500);
     } catch (e) { toast('El enlace de medición está incompleto o no es válido', 4000); }
@@ -1129,8 +1201,8 @@
   }
   function stopLive() { if (S.meas.live) { closeTail(); S.meas.live = false; S.meas.paused = false; keepAwake(false); } }
   async function stopMeasure() {
-    if (!S.meas.saved && S.meas.pts.length > 1 && !(await confirmBox('¿Salir sin guardar?', 'El trazado se borrará.', 'Salir', true))) return;
-    stopLive(); S.meas = { on: false, pts: [] }; layout(); map.invalidate();
+    if (!S.meas.saved && drawnLines().length && !(await confirmBox('¿Salir sin guardar?', 'El trazado se borrará.', 'Salir', true))) return;
+    stopLive(); const oa = $('.openapp'); if (oa) oa.remove(); S.meas = { on: false, pts: [] }; layout(); map.invalidate();
   }
   // Medir caminando: cada vez que el GPS avanza lo suficiente se agrega un punto
   function measureStep() {
@@ -1165,13 +1237,14 @@
 
   /* ---------- guardar, compartir y ajustes del metraje ---------- */
   function metrajeText() {
-    const t = traceLen();
-    return 'Metraje ' + new Date().toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) + ' · trazado ' + mTxt(t) + ' · cable a llevar ' + mTxt(cableLen(t)) + ' · medido ' + (S.meas.gps ? 'con GPS' : 'sobre el mapa') + (Cloud.user() ? ' · ' + Cloud.user().name : '');
+    const list = drawnLines(), lens = list.map(x => curLen(x.i)), t = lens.reduce((a, b) => a + b, 0), cable = lens.reduce((a, b) => a + cableLen(b), 0);
+    const each = list.length > 1 || (list[0] && list[0].l.name) ? list.map((x, k) => lineName(x.l, x.i) + ': ' + mTxt(lens[k])).join(' · ') + ' · ' : '';
+    return 'Metraje ' + new Date().toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) + ' · ' + each + (list.length > 1 ? 'total ' : 'trazado ') + mTxt(t) + ' · cable a llevar ' + mTxt(cable) + ' · medido ' + (S.meas.gps ? 'con GPS' : 'sobre el mapa') + (Cloud.user() ? ' · ' + Cloud.user().name : '');
   }
   function saveMeasure() {
-    if (S.meas.pts.length < 2) { toast('Marca al menos dos puntos'); return; }
+    if (!drawnLines().length) { toast('Marca al menos dos puntos'); return; }
     if (S.meas.live) { stopLive(); updateMeasure(); }
-    const ends = [S.meas.pts[0], S.meas.pts[S.meas.pts.length - 1]], text = metrajeText();
+    const ends = drawnLines().flatMap(x => [x.l.pts[0], x.l.pts[x.l.pts.length - 1]]), text = metrajeText();
     const dist = (lat, lon) => Math.min(...ends.map(p => hav(p[1], p[0], lat, lon)));
     const boxes = S.pts.map(f => ({ f, d: dist(f.c[1], f.c[0]) })).filter(x => x.d < 30).sort((a, b) => a.d - b.d).slice(0, 2);
     const evs = S.evals.filter(e => e.estado !== 'hecha').sort((a, b) => (a.lat == null ? 1e12 : dist(a.lat, a.lon)) - (b.lat == null ? 1e12 : dist(b.lat, b.lon))).slice(0, 15);
@@ -1189,16 +1262,18 @@
     };
   }
   function shareMeasure() {
-    if (S.meas.pts.length < 2) { toast('Marca al menos dos puntos'); return; }
-    const text = metrajeText(), segs = [];
-    S.meas.pts.forEach((p, i) => { if (!i || p[2]) segs.push([]); segs[segs.length - 1].push(p[0].toFixed(6) + ',' + p[1].toFixed(6) + ',0'); });
+    if (!drawnLines().length) { toast('Marca al menos dos puntos'); return; }
+    const text = metrajeText(), list = drawnLines();
     const base = window.CAJAS_WEB_URL || (!NB && /^https?:$/.test(location.protocol) ? location.origin + location.pathname : ''), code = encodeMeasure();
     const link = base ? base + '#m=' + code : 'vizorg://m/' + code;
     const m = modal('<h3>Compartir metraje</h3><p class="lead">' + esc(text) + '</p><button class="btn wide accent" id="shW">Enviar enlace por WhatsApp</button><div class="btnrow"><button class="btn" id="shC">Copiar enlace</button><button class="btn" id="shK">Archivo KML</button></div>');
     m.querySelector('#shW').onclick = () => { openExt('https://wa.me/?text=' + encodeURIComponent(text + '\nVer en Vizor G: ' + link)); S.meas.saved = true; };
     m.querySelector('#shC').onclick = async () => { const ok = await copyText(link); if (ok) S.meas.saved = true; toast(ok ? 'Enlace copiado' : 'No se pudo copiar'); };
     m.querySelector('#shK').onclick = () => {
-      const kml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Metraje</name><Placemark><name>' + esc(mTxt(traceLen())) + '</name><description>' + esc(text) + '</description><MultiGeometry>' + segs.filter(x => x.length > 1).map(x => '<LineString><coordinates>' + x.join(' ') + '</coordinates></LineString>').join('') + '</MultiGeometry></Placemark></Document></kml>';
+      const argb = c => 'ff' + c.slice(5, 7) + c.slice(3, 5) + c.slice(1, 3);   // KML usa aabbggrr
+      const place = ({ l, i }) => { const segs = []; l.pts.forEach((p, k) => { if (!k || p[2]) segs.push([]); segs[segs.length - 1].push(p[0].toFixed(6) + ',' + p[1].toFixed(6) + ',0'); });
+        return '<Placemark><name>' + esc(lineName(l, i) + ' · ' + mTxt(curLen(i))) + '</name><Style><LineStyle><color>' + argb(lineColor(l)) + '</color><width>4</width></LineStyle></Style><MultiGeometry>' + segs.filter(x => x.length > 1).map(x => '<LineString><coordinates>' + x.join(' ') + '</coordinates></LineString>').join('') + '</MultiGeometry></Placemark>'; };
+      const kml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Metraje</name><description>' + esc(text) + '</description>' + list.map(place).join('') + '</Document></kml>';
       saveBlob(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), 'metraje.kml', true); S.meas.saved = true; closeModal();
     };
   }
@@ -1216,6 +1291,8 @@
   $('#mUndo').onclick = () => { S.meas.pts.pop(); S.meas.sel = null; updateMeasure(); };
   $('#mClear').onclick = () => { S.meas.pts = []; S.meas.sel = null; S.meas.saved = true; updateMeasure(); };
   $('#mDelPt').onclick = () => { const i = S.meas.sel; if (i == null) return; const gap = S.meas.pts[i][2]; S.meas.pts.splice(i, 1); if (gap && S.meas.pts[i]) S.meas.pts[i][2] = 1; S.meas.sel = null; S.meas.saved = false; updateMeasure(); };
+  $('#mName').onclick = editLine;
+  $('#mLines').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; if (b.dataset.l === 'add') addLine(); else if (+b.dataset.l === S.meas.cur) editLine(); else pickLine(+b.dataset.l); };
   $('#mSave').onclick = saveMeasure; $('#mShare').onclick = shareMeasure; $('#mCfg').onclick = measureSettings;
   $('#mDone').onclick = stopMeasure;
   // Los cuadros se pueden mover libremente (web con mouse o ventana ancha). La posición se recuerda; doble clic en el encabezado para volver.
@@ -1403,9 +1480,10 @@
     ];
     if (installEv) items.push(['app', 'Instalar en el teléfono', 'Úsala como una app más', 'inst']);
     items.push(['map', 'Mapa sin conexión', VEC ? (vecUser ? 'Cargado · toca para reemplazarlo' : 'Incluido · toca para usar otro archivo') : 'Carga un archivo .pmtiles de tu zona', 'mapfile']);
+    if (linksPending()) items.push(['nav', 'Abrir enlaces en la app', 'Para que las mediciones compartidas abran aquí', 'links']);
     $('#mapIn').onchange = e => { loadUserMap(e.target.files[0]); e.target.value = ''; };
     if (VEC && !NB && !S.vecSaved) items.push(['download', 'Descargar mapa de calles', 'Guarda el mapa de calles en este teléfono para usarlo sin internet', 'vecsave']);
-    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.41 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
+    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.45 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
       [['Trabajo diario', ['evals', 'asig', 'sync', 'mapfile']], ['Cajas y equipo', ['imp', 'exp', 'datos', 'admin', 'kmzlog']], ['Ajustes y sistema', null]].map((g, n, all) => {
         const used = all.flatMap(x => x[1] || []), L = items.filter(i => g[1] ? g[1].includes(i[3]) : !used.includes(i[3]));
         if (g[1]) L.sort((a, b) => g[1].indexOf(a[3]) - g[1].indexOf(b[3]));
@@ -1430,6 +1508,7 @@
       if (a === 'exp') openExport();
       if (a === 'diag') openDiag();
       if (a === 'base') uploadBase();
+      if (a === 'links') openLinkSettings();
       if (a === 'mapfile') $('#mapIn').click();
       if (a === 'vecsave') { busy('Descargando mapa de calles…'); try { await Vec.save(VEC_URL); S.vecSaved = true; VEC = null; vecTried = false; await ensureVector(); toast('Mapa de calles guardado en el teléfono'); } catch (e) { toast('No se pudo descargar el mapa: ' + e.message, 4000); } idle(); }
       if (a === 'vecinfo') { await ensureVector(); toast(VEC ? 'Mapa de calles listo. Se usa solo, sin internet.' : 'Esta versión no trae el mapa de calles sin conexión', 4000); }
@@ -1439,7 +1518,7 @@
   }
 
   /* ---------- administrador principal · actualizaciones · KMZ subidos ---------- */
-  const APP_VER = '3.41', APP_CODE = 60;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
+  const APP_VER = '3.45', APP_CODE = 64;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
   // Enlaces de Google Drive -> descarga directa
   const driveDirect = u => { u = String(u || '').trim(); const m = u.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?(?:[^#]*&)?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/); return m ? 'https://drive.usercontent.google.com/download?id=' + m[1] + '&export=download&confirm=t' : u; };
   window.__loginInfo = () => {
@@ -2370,7 +2449,7 @@
     updateCloudPill(); updateSyncPill(); $('#btnTeam').hidden = !isAdmin();
     Cloud.me().then(u => { $('#btnTeam').hidden = !isAdmin(); if (u.must_change) showLogin('change'); }).catch(() => { });
     S.switching = true;
-    claimDevice().then(async ok => { if (ok) { await switchOwner(); S.switching = false; await ensureBase(); cloudReport(true); syncNow(); } });
+    claimDevice().then(async ok => { if (ok) { await switchOwner(); S.switching = false; await ensureBase(); cloudReport(true); syncNow(); setTimeout(showNews, 900); } });
     if (isAdmin() && S.team.on) teamPoll(true);
   }
   // Un equipo por técnico: el servidor decide; si falta el SQL o no hay internet, no se bloquea a nadie
@@ -2613,10 +2692,11 @@
     const fromHash = () => {
       const code = linkData(location.hash); if (!code) return;
       history.replaceState(null, '', location.pathname + location.search); openSharedMeasure(code);
-      if (!NB && /Android/i.test(navigator.userAgent) && !Cloud.session()) {   // en el teléfono es mejor abrirlo en la app (no gasta otro equipo)
+      if (!NB && /Android/i.test(navigator.userAgent)) {   // también con la sesión ya iniciada en el navegador
+        const old = $('.openapp'); if (old) old.remove();   // en el teléfono es mejor abrirlo en la app (no gasta otro equipo)
         const a = document.createElement('a'); a.className = 'btn wide accent openapp'; a.textContent = 'Abrir en la app Vizor G';
         a.href = 'intent://m/' + code + '#Intent;scheme=vizorg;package=com.cajasgpon.app;end';
-        $('#login').appendChild(a);
+        document.body.appendChild(a);
       }
     };
     addEventListener('hashchange', fromHash); fromHash();

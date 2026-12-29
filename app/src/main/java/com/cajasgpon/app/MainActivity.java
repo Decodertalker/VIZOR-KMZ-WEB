@@ -49,7 +49,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);   // bloquea capturas y grabación
         getWindow().setStatusBarColor(Color.parseColor("#0b1220"));
         getWindow().setNavigationBarColor(Color.parseColor("#0b1220"));
 
@@ -282,6 +281,29 @@ public class MainActivity extends Activity {
     private static final String BOOT_ID = java.util.UUID.randomUUID().toString();
 
     private class Bridge {
+        // Android 12+: los enlaces web abren la app solo si la persona lo activa en los ajustes
+        @JavascriptInterface
+        public boolean linksReady() {
+            if (android.os.Build.VERSION.SDK_INT < 31) return true;
+            try {
+                android.content.pm.verify.domain.DomainVerificationManager m =
+                        getSystemService(android.content.pm.verify.domain.DomainVerificationManager.class);
+                Integer state = m.getDomainVerificationUserState(getPackageName()).getHostToStateMap().get("decodertalker.github.io");
+                return state != null && state != android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_NONE;
+            } catch (Exception e) { return true; }
+        }
+
+        @JavascriptInterface
+        public void openLinkSettings() {
+            if (android.os.Build.VERSION.SDK_INT < 31) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new android.content.Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                            android.net.Uri.parse("package:" + getPackageName())));
+                } catch (Exception ignored) { }
+            });
+        }
+
         @JavascriptInterface
         public String deviceId() {
             return android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
