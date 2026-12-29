@@ -53,3 +53,9 @@ body:has(#modalRoot .modal) #toast{bottom:auto;top:calc(12px + var(--safe-t))}
 .modal,#detail,#pinBar,#nearby{overscroll-behavior:contain}
 #fabs button,.pill,.res{animation:itemIn .3s var(--ease) both}
 .scrim{animation:fade .25s ease}
+
+#mHandles{position:absolute;left:0;top:0;width:0;height:0}
+.mh{position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:50%;cursor:move;touch-action:none}
+.mh.mid{left:-14px;top:-14px;width:28px;height:28px}
+.mh[hidden]{display:none}
+.openapp{position:absolute;left:24px;right:24px;bottom:calc(20px + var(--safe-b));width:auto;text-align:center;text-decoration:none}

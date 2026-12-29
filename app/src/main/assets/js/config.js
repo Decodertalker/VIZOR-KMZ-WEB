@@ -10,3 +10,6 @@ window.CAJAS_GKEY = 'AIzaSyA0rd1C0B9gf9WSTdmzuMgjPqI3NMkEa84';
 /* ID de mapa de Google (opcional). Con un "Map ID" vectorial el mapa de Google se mueve y hace zoom con total fluidez, sincronizado con las cajas.
    Créalo en Google Cloud > Maps JavaScript API > Administración de mapas (tipo JavaScript, vectorial). Si se deja vacío se usa el de pruebas de Google. */
 window.CAJAS_GMAPID = '';
+
+/* Dirección pública de la web (para los enlaces compartidos). El APK la recibe al compilar en GitHub. */
+window.CAJAS_WEB_URL = '';

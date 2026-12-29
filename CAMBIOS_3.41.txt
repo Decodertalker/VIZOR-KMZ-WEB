@@ -1,0 +1,8 @@
+VIZOR G 3.41 (versionCode 60)
+- Los puntos de la medición se arrastran; arrastrar el punto del centro de un tramo crea uno nuevo.
+- El círculo de precisión del GPS mide como máximo 150 m de radio.
+- Ajustes de metraje en 0 por defecto (se reinician los que estaban guardados).
+- Compartir envía un enlace que abre la medición (también se puede pegar en el buscador) o un KML.
+  El enlace lleva las coordenadas del trazado; para ver la app hay que iniciar sesión.
+  Abrirlo en un navegador e iniciar sesión cuenta como un equipo más del técnico.
+- No requiere SQL nuevo.

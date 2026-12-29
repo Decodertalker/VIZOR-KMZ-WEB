@@ -42,7 +42,7 @@
   };
   try { Object.assign(S, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'), { sel: null }); } catch (e) { }
   if (S.gRaster === undefined) S.gRaster = !!(navigator.brave || /OPR\//.test(navigator.userAgent));   // Brave y Opera GX bloquean/alteran WebGL: Google va en modo compatible (se puede cambiar en Mapa y capas)
-  S.res = Object.assign({ pct: 10, end: 10, up: 0, max: 0, snap: false }, S.res || {});
+  if (!S.res || S.res.v !== 2) S.res = { pct: 0, end: 0, up: 0, max: 0, snap: !!(S.res && S.res.snap), v: 2 };   // ajustes en 0 por defecto
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ layers: S.layers, base: S.base, theme: S.theme, themeMode: S.themeMode, radius: S.radius, gkey: S.gkey || '', nbMode: S.nbMode, autoOrd: S.autoOrd, gdef: S.gdef, gRaster: !!S.gRaster, res: S.res })); } catch (e) { }
   }
@@ -525,6 +525,7 @@
       ctx.beginPath(); ctx.arc(x, y, 6, 0, 6.2832); ctx.fillStyle = '#fff'; ctx.fill();
     }
 
+    placeHandles();
     // medición: un punto con p[2] = 1 empieza un tramo aparte (lo caminado en pausa no cuenta)
     if (S.meas.pts.length) {
       const pts = S.meas.pts.map(p => m.toScreen(p[1], p[0]));
@@ -590,7 +591,7 @@
 
     // mi ubicación
     if (S.pos) {
-      const [x, y] = m.toScreen(S.pos.lat, S.pos.lon), rr = S.pos.acc / m.metersPerPx(S.pos.lat);
+      const [x, y] = m.toScreen(S.pos.lat, S.pos.lon), rr = Math.min(S.pos.acc, 150) / m.metersPerPx(S.pos.lat);   // el círculo nunca pasa de 150 m de radio
       if (rr > 14) { ctx.beginPath(); ctx.arc(x, y, rr, 0, 6.2832); ctx.fillStyle = hexA(COL.user, .12); ctx.fill(); ctx.strokeStyle = hexA(COL.user, .4); ctx.lineWidth = 1; ctx.stroke(); }
       if (S.pos.heading != null && isFinite(S.pos.heading) && S.pos.speed > 0.6) {
         ctx.save(); ctx.translate(x, y); ctx.rotate(S.pos.heading * D2R);
@@ -845,6 +846,7 @@
   function hideResults() { $('#results').hidden = true; }
   q.addEventListener('input', () => {
     $('#qClear').hidden = !q.value;
+    const shared = linkData(q.value); if (shared) { q.value = ''; $('#qClear').hidden = true; q.blur(); openSharedMeasure(shared); return; }
     const t = norm(q.value); const box = $('#results');
     if (t.length < 2) { box.hidden = true; return; }
     const ref = refPoint(); let res = [];
@@ -1010,7 +1012,7 @@
     if (S.meas.live && !S.meas.paused && S.pos && lp) t += hav(lp[1], lp[0], S.pos.lat, S.pos.lon);
     return t;
   }
-  const cableLen = t => t > 0 ? t * (1 + S.res.pct / 100) + 2 * S.res.end + S.res.up : 0;
+  const cableLen = t => { const R = S.meas.res || S.res; return t > 0 ? t * (1 + R.pct / 100) + 2 * R.end + R.up : 0; };
   const mTxt = v => v > 0 ? fmtD(v) : '0 m';
   function updateMeasure() {
     const t = traceLen(), c = cableLen(t), live = S.meas.live, acc = S.pos ? Math.round(S.pos.acc) : null;
@@ -1020,7 +1022,7 @@
     $('#mLive').classList.toggle('accent', live); $('#mLive').lastChild.textContent = live ? 'Detener' : 'Medir caminando';
     $('#mPause').hidden = !live; $('#mPause').textContent = S.meas.paused ? 'Reanudar' : 'Pausar';
     $('#mDelPt').hidden = S.meas.sel == null;
-    $('#mSub').textContent = S.meas.sel != null ? 'Toca la nueva posición del punto' : live ? (S.meas.paused ? 'En pausa' : acc == null ? 'Buscando GPS…' : 'GPS ±' + acc + ' m · señal ' + (acc <= 10 ? 'buena' : acc <= 25 ? 'regular' : 'débil')) : 'Metraje del trazado';
+    $('#mSub').textContent = S.meas.sel != null ? 'Toca la nueva posición del punto' : live ? (S.meas.paused ? 'En pausa' : acc == null ? 'Buscando GPS…' : 'GPS ±' + acc + ' m · señal ' + (acc <= 10 ? 'buena' : acc <= 25 ? 'regular' : 'débil')) : S.meas.from && S.meas.saved ? 'Medido por ' + (S.meas.from.by || '—') + ' · ' + new Date(S.meas.from.t).toLocaleDateString('es') : 'Metraje del trazado';
     map.invalidate();
   }
   /* ---------- seguir las rutas de fibra ---------- */
@@ -1050,6 +1052,73 @@
       const fwd = b.i > a.i; for (let k = a.i; fwd ? k < b.i : k > b.i; fwd ? k++ : k--) { const v = a.seg[fwd ? k : k - 1]; P.push([v[0], v[1]]); }
     }
     P.push(n); M.saved = false; updateMeasure();
+  }
+  /* ---------- arrastrar los puntos (asas sobre el mapa: funcionan también con Google) ---------- */
+  let hLayer = null; const handles = [];
+  function placeHandles() {
+    if (!hLayer) { hLayer = document.createElement('div'); hLayer.id = 'mHandles'; map.cv.after(hLayer); }
+    const P = S.meas.on && !S.meas.live ? S.meas.pts : [], list = [];
+    const scr = P.map(p => map.toScreen(p[1], p[0]));
+    const c = Math.cos(map.rot), sn = Math.sin(map.rot), turn = q => { const dx = q[0] - map.w / 2, dy = q[1] - map.h / 2; return [dx * c - dy * sn + map.w / 2, dx * sn + dy * c + map.h / 2]; };
+    scr.forEach((q, i) => { list.push([turn(q), i, false]); if (i && !P[i][2] && Math.hypot(q[0] - scr[i - 1][0], q[1] - scr[i - 1][1]) > 46) list.push([turn([(q[0] + scr[i - 1][0]) / 2, (q[1] + scr[i - 1][1]) / 2]), i, true]); });
+    while (handles.length < list.length) { const d = document.createElement('div'); d.onpointerdown = grabPoint; d.onwheel = e => map.cv.dispatchEvent(new WheelEvent('wheel', e)); hLayer.appendChild(d); handles.push(d); }
+    handles.forEach((d, n) => {
+      const h = list[n]; d.hidden = !h; if (!h) return;
+      d.className = h[2] ? 'mh mid' : 'mh'; d.dataset.i = h[1]; d.style.transform = 'translate(' + h[0][0] + 'px,' + h[0][1] + 'px)';
+    });
+  }
+  function grabPoint(e) {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation();
+    const d = e.currentTarget, mid = d.classList.contains('mid'), M = S.meas, r = map.cv.getBoundingClientRect();
+    let i = +d.dataset.i, moved = false;
+    const at = ev => { const q = { x: ev.clientX - r.left, y: ev.clientY - r.top }; return map.rot ? map._un(q.x, q.y) : q; };
+    const start = at(e), from = map.toScreen(M.pts[i][1], M.pts[i][0]), prev = mid ? map.toScreen(M.pts[i - 1][1], M.pts[i - 1][0]) : null;
+    const off = mid ? [(from[0] + prev[0]) / 2 - start.x, (from[1] + prev[1]) / 2 - start.y] : [from[0] - start.x, from[1] - start.y];   // el punto no salta bajo el dedo
+    let last = null;
+    const move = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      const q = at(ev); if (!moved && Math.hypot(q.x - start.x, q.y - start.y) < 6) return;
+      if (!moved) { moved = true; M.sel = null; if (mid) M.pts.splice(i, 0, [0, 0]); }
+      last = [q.x + off[0], q.y + off[1]];
+      const ll = map.fromScreen(last[0], last[1]), gap = M.pts[i][2];
+      M.pts[i] = gap ? [ll.lon, ll.lat, gap] : [ll.lon, ll.lat]; M.saved = false; updateMeasure();
+    };
+    const up = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+      if (moved) { const n = tapPoint(last[0], last[1]); n[2] = M.pts[i][2]; M.pts[i] = n; updateMeasure(); }   // al soltar se pega a la caja o ruta cercana
+      else if (ev.type === 'pointerup') { const q = at(ev); measureTap(q.x, q.y); }
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }
+  /* ---------- enlace de una medición ---------- */
+  function encodeMeasure() {
+    let la = 0, lo = 0; const d = [], g = [];
+    S.meas.pts.forEach((p, i) => { const a = Math.round(p[1] * 1e6), b = Math.round(p[0] * 1e6); d.push(a - la, b - lo); la = a; lo = b; if (p[2]) g.push(i); });
+    const R = S.meas.res || S.res, from = S.meas.from;
+    const o = { v: 1, d, g, r: [R.pct, R.end, R.up], by: (S.meas.saved && from ? from.by : (Cloud.user() || {}).name) || '', t: Date.now() };
+    return btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  const linkData = text => (String(text || '').match(/(?:#m=|vizorg:\/\/m\/)([A-Za-z0-9_-]{10,})/) || [])[1];
+  function openSharedMeasure(code) {
+    try {
+      const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+      if (o.v !== 1 || !Array.isArray(o.d) || o.d.length < 4 || o.d.length > 10000) throw new Error('formato');
+      let la = 0, lo = 0; const pts = [];
+      for (let i = 0; i < o.d.length; i += 2) {
+        la += +o.d[i]; lo += +o.d[i + 1]; const lat = la / 1e6, lon = lo / 1e6;
+        if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new Error('coordenadas');
+        pts.push((o.g || []).includes(i / 2) ? [lon, lat, 1] : [lon, lat]);
+      }
+      stopLive(); closeModal(); deselect(); hideResults();
+      const n = v => Math.max(0, +v || 0), r = o.r || [];
+      S.meas = Object.assign(newMeas(pts), { res: { pct: n(r[0]), end: n(r[1]), up: n(r[2]), max: 0 }, from: { by: String(o.by || '').slice(0, 60), t: +o.t || Date.now() } });
+      S.follow = false; S.userMoved = true; layout(); updateMeasure();
+      const ys = pts.map(p => p[1]), xs = pts.map(p => p[0]);
+      map.fitBounds(Math.min(...ys), Math.min(...xs), Math.max(...ys), Math.max(...xs), 70);
+      toast('Medición compartida abierta', 2500);
+    } catch (e) { toast('El enlace de medición está incompleto o no es válido', 4000); }
   }
   let wakeLock = null;
   async function keepAwake(on) { try { if (on && navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); else if (wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (e) { } }
@@ -1123,8 +1192,11 @@
     if (S.meas.pts.length < 2) { toast('Marca al menos dos puntos'); return; }
     const text = metrajeText(), segs = [];
     S.meas.pts.forEach((p, i) => { if (!i || p[2]) segs.push([]); segs[segs.length - 1].push(p[0].toFixed(6) + ',' + p[1].toFixed(6) + ',0'); });
-    const m = modal('<h3>Compartir metraje</h3><p class="lead">' + esc(text) + '</p><div class="btnrow"><button class="btn" id="shK">Archivo KML</button><button class="btn accent" id="shW">WhatsApp</button></div>');
-    m.querySelector('#shW').onclick = () => { const a = S.meas.pts[0]; openExt('https://wa.me/?text=' + encodeURIComponent(text + '\nhttps://maps.google.com/?q=' + a[1].toFixed(6) + ',' + a[0].toFixed(6))); S.meas.saved = true; };
+    const base = window.CAJAS_WEB_URL || (!NB && /^https?:$/.test(location.protocol) ? location.origin + location.pathname : ''), code = encodeMeasure();
+    const link = base ? base + '#m=' + code : 'vizorg://m/' + code;
+    const m = modal('<h3>Compartir metraje</h3><p class="lead">' + esc(text) + '</p><button class="btn wide accent" id="shW">Enviar enlace por WhatsApp</button><div class="btnrow"><button class="btn" id="shC">Copiar enlace</button><button class="btn" id="shK">Archivo KML</button></div>');
+    m.querySelector('#shW').onclick = () => { openExt('https://wa.me/?text=' + encodeURIComponent(text + '\nVer en Vizor G: ' + link)); S.meas.saved = true; };
+    m.querySelector('#shC').onclick = async () => { const ok = await copyText(link); if (ok) S.meas.saved = true; toast(ok ? 'Enlace copiado' : 'No se pudo copiar'); };
     m.querySelector('#shK').onclick = () => {
       const kml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Metraje</name><Placemark><name>' + esc(mTxt(traceLen())) + '</name><description>' + esc(text) + '</description><MultiGeometry>' + segs.filter(x => x.length > 1).map(x => '<LineString><coordinates>' + x.join(' ') + '</coordinates></LineString>').join('') + '</MultiGeometry></Placemark></Document></kml>';
       saveBlob(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }), 'metraje.kml', true); S.meas.saved = true; closeModal();
@@ -1137,7 +1209,7 @@
     let snap = S.res.snap; m.querySelector('#mcS').onclick = e => { snap = !snap; e.currentTarget.classList.toggle('on', snap); };
     m.querySelector('#mcOk').onclick = () => {
       const n = id => Math.max(0, +m.querySelector('#' + id).value || 0);
-      S.res = { pct: n('mcP'), end: n('mcE'), up: n('mcU'), max: n('mcM'), snap }; saveSettings(); closeModal(); updateMeasure();
+      S.meas.res = null; S.res = { pct: n('mcP'), end: n('mcE'), up: n('mcU'), max: n('mcM'), snap, v: 2 }; saveSettings(); closeModal(); updateMeasure();
     };
   }
   $('#btnMeasure').onclick = () => S.meas.on ? stopMeasure() : startMeasure(null);
@@ -1333,7 +1405,7 @@
     items.push(['map', 'Mapa sin conexión', VEC ? (vecUser ? 'Cargado · toca para reemplazarlo' : 'Incluido · toca para usar otro archivo') : 'Carga un archivo .pmtiles de tu zona', 'mapfile']);
     $('#mapIn').onchange = e => { loadUserMap(e.target.files[0]); e.target.value = ''; };
     if (VEC && !NB && !S.vecSaved) items.push(['download', 'Descargar mapa de calles', 'Guarda el mapa de calles en este teléfono para usarlo sin internet', 'vecsave']);
-    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.40 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
+    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.41 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
       [['Trabajo diario', ['evals', 'asig', 'sync', 'mapfile']], ['Cajas y equipo', ['imp', 'exp', 'datos', 'admin', 'kmzlog']], ['Ajustes y sistema', null]].map((g, n, all) => {
         const used = all.flatMap(x => x[1] || []), L = items.filter(i => g[1] ? g[1].includes(i[3]) : !used.includes(i[3]));
         if (g[1]) L.sort((a, b) => g[1].indexOf(a[3]) - g[1].indexOf(b[3]));
@@ -1367,7 +1439,7 @@
   }
 
   /* ---------- administrador principal · actualizaciones · KMZ subidos ---------- */
-  const APP_VER = '3.40', APP_CODE = 59;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
+  const APP_VER = '3.41', APP_CODE = 60;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
   // Enlaces de Google Drive -> descarga directa
   const driveDirect = u => { u = String(u || '').trim(); const m = u.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?(?:[^#]*&)?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/); return m ? 'https://drive.usercontent.google.com/download?id=' + m[1] + '&export=download&confirm=t' : u; };
   window.__loginInfo = () => {
@@ -1691,6 +1763,7 @@
   }
   window.__geoIntent = () => {
     if (!NB || !NB.takeGeo) return; const raw = NB.takeGeo(); if (!raw) return;
+    if (linkData(raw)) { openSharedMeasure(linkData(raw)); return; }
     const g = geoFromShared(raw);
     if (!g) { toast('Ese enlace no trae coordenadas que la app pueda abrir', 4500); return; }
     closeModal(); setPin(g.lat, g.lon); toast('Ubicación recibida', 2500);
@@ -2537,6 +2610,16 @@
     ensureVector().then(async () => { S.vecSaved = await Vec.isSaved(VEC_URL); netState(); });
     startGpsOnce();
     setTimeout(() => window.__geoIntent(), 600);
+    const fromHash = () => {
+      const code = linkData(location.hash); if (!code) return;
+      history.replaceState(null, '', location.pathname + location.search); openSharedMeasure(code);
+      if (!NB && /Android/i.test(navigator.userAgent) && !Cloud.session()) {   // en el teléfono es mejor abrirlo en la app (no gasta otro equipo)
+        const a = document.createElement('a'); a.className = 'btn wide accent openapp'; a.textContent = 'Abrir en la app Vizor G';
+        a.href = 'intent://m/' + code + '#Intent;scheme=vizorg;package=com.cajasgpon.app;end';
+        $('#login').appendChild(a);
+      }
+    };
+    addEventListener('hashchange', fromHash); fromHash();
     if (!NB && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       // Actualización automática de la web: cuando se publica una versión nueva, la página se recarga sola (sin Ctrl+F5)
       let skip = !navigator.serviceWorker.controller, reloading = false; // la primera toma de control (instalación inicial) no recarga
