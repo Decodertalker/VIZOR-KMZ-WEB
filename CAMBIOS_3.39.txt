@@ -1,0 +1,15 @@
+VIZOR G 3.39 (versionCode 58)
+
+ORDEN PARA PUBLICAR
+1. Copia de seguridad en Supabase.
+2. Sube el proyecto a GitHub y actualiza todos los teléfonos a 3.39.
+3. Ejecuta supabase/13_seguridad.sql (el 12 ya estaba ejecutado).
+4. Entra como "admin" > Menú > Proteger las cajas.
+5. Prueba en un equipo limpio que las cajas se descargan al iniciar sesión.
+6. Solo entonces borra app/src/main/assets/data/seed.json y base.json, y súbelo de nuevo.
+   El historial de GitHub conserva las copias antiguas hasta que se limpie o se cree un repositorio nuevo.
+
+PRUEBAS RECOMENDADAS
+- Técnico: equipo 1 y 2 entran; el 3 bloquea el usuario. Desbloqueo: Administración > técnico.
+- leonel.barrera: al crear un usuario ve el aviso del límite de la API de Google Maps.
+- "Creado por" solo aparece en usuarios creados desde ahora.

@@ -1,15 +1,15 @@
 /* Service worker: la app y los datos funcionan sin internet; los mosaicos del mapa se guardan al verlos */
-const VERSION = 'v57';
+const VERSION = 'v59';
 const SHELL = 'shell-' + VERSION;
 const TILES = 'tiles-v1';
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'css/modern.css', 'js/app.js', 'js/map.js', 'js/kml.js', 'js/db.js', 'js/vector.js', 'js/geo.js', 'js/excel.js', 'js/config.js', 'js/cloud.js',
-  'lib/jszip.min.js', 'data/seed.json', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
+  'lib/jszip.min.js', 'js/gestures.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
 const TILE_HOSTS = /(basemaps\.cartocdn\.com|arcgisonline\.com|tile\.openstreetmap\.org)$/;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(ASSETS).then(() => c.add('data/seed.json').catch(() => { }))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('shell-') && k !== SHELL).map(k => caches.delete(k)))).then(() => self.clients.claim()));

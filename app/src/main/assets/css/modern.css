@@ -48,3 +48,8 @@ button:disabled,.btn[disabled]{opacity:.4;cursor:default;box-shadow:none}
 #measureBar .btn{min-height:40px;height:40px}
 #measureBar{row-gap:6px}
 body:has(#modalRoot .modal) #toast{bottom:auto;top:calc(12px + var(--safe-t))}
+
+.modal-x{float:right;width:40px;height:40px;margin:-2px -8px 0 8px;border-radius:50%;background:var(--solid2);color:var(--muted);font-size:16px;position:relative;z-index:1}
+.modal,#detail,#pinBar,#nearby{overscroll-behavior:contain}
+#fabs button,.pill,.res{animation:itemIn .3s var(--ease) both}
+.scrim{animation:fade .25s ease}

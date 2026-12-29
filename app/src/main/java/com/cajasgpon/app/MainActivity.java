@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);   // bloquea capturas y grabación
         getWindow().setStatusBarColor(Color.parseColor("#0b1220"));
         getWindow().setNavigationBarColor(Color.parseColor("#0b1220"));
 

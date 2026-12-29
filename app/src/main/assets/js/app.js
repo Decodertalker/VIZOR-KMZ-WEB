@@ -312,6 +312,9 @@
     const root = $('#modalRoot');
     root.innerHTML = '<div class="scrim"></div><div class="modal"><div class="grab"></div>' + html + '</div>';
     hydrate(root); root.querySelector('.scrim').onclick = closeModal;
+    const x = document.createElement('button'); x.className = 'modal-x'; x.setAttribute('aria-label', 'Cerrar'); x.textContent = '✕';
+    x.onclick = () => { const sc = root.querySelector('.scrim'); if (sc && sc.onclick) sc.onclick(); };
+    root.querySelector('.modal').prepend(x);
     return root.querySelector('.modal');
   }
   function closeModal() { $('#modalRoot').innerHTML = ''; }
@@ -368,14 +371,54 @@
   const kindOf = f => f.st === 'new' ? 'nueva' : KML.kindOf(f);
   const kindLabel = f => f.st === 'new' && f.src !== S.seedName ? 'Caja nueva' : (KML.kindOf(f) === 'caja' ? 'Caja' : 'Nodo / cabina');
 
+  const seedRows = j => j.f.map(f => { const o = Object.assign({}, f, { id: f.i, src: j.name }); delete o.i; return o; });
+  async function ensureBase() {
+    if (!S.needBase) return true;
+    try {
+      const j = await Cloud.baseGet();
+      if (!j || !j.f) { toast('El administrador aún no ha subido las cajas al servidor', 5000); return false; }
+      S.seedName = j.name; const rows = seedRows(j); await DB.putMany(rows); await DB.setMeta('seedName', j.name);
+      S.feats = rows; rows.forEach(prep); reindex(); S.needBase = false; updateNearby(); map.invalidate(); toast('Cajas descargadas'); return true;
+    } catch (e) { toast('No se pudieron descargar las cajas: ' + Cloud.errText(e), 5000); return false; }
+  }
+  async function uploadBase() {
+    if (!(await confirmBox('Proteger las cajas', 'Se guardará una copia de las cajas base en el servidor, visible solo con sesión iniciada. Después borra data/seed.json del repositorio.', 'Subir'))) return;
+    busy('Subiendo las cajas…');
+    try { const r = await fetch('data/seed.json'); if (!r.ok) throw new Error('Esta versión ya no incluye seed.json'); const j = await r.json(); await Cloud.basePut(j.name, j.f); toast('Cajas guardadas en el servidor', 5000); }
+    catch (e) { toast('No se pudo subir: ' + (e.message || e), 5000); }
+    idle();
+  }
+  // Cada usuario tiene sus evaluaciones y su sincronización, aunque compartan equipo
+  async function switchOwner() {
+    const u = Cloud.user(); if (!u) return;
+    const old = await DB.getMeta('owner'), KEYS = ['evals', 'tomb', 'sync'];
+    if (old === u.id) return;
+    if (typeof old === 'string') {
+      const keep = {}, mine = (await DB.getMeta('stash:' + u.id)) || {};
+      for (const k of KEYS) { const v = await DB.getMeta(k); if (v !== undefined) keep[k] = v; }
+      await DB.setMeta('stash:' + old, keep);
+      for (const k of KEYS) await DB.setMeta(k, mine[k] !== undefined ? mine[k] : (k === 'sync' ? 0 : []));
+      await loadEvals(); map.invalidate();
+    }
+    await DB.setMeta('owner', u.id);
+  }
+  async function userMetaBox(el, u) {
+    let r; try { r = await Cloud.userMeta(u.id); } catch (e) { return; }
+    el.innerHTML = '<p class="lead">Creado por: <b>' + esc(r.created_by || 'Sin registro (usuario anterior)') + '</b></p>' +
+      (r.blocked ? '<button class="btn wide danger" id="umU">Usuario bloqueado · Desbloquear</button>' : '') +
+      (u.role === 'admin' && String(u.username).toLowerCase() !== 'admin' ? '<button class="btn wide" id="umC" style="margin-bottom:6px">' + (r.can_create ? 'Quitar permiso de crear usuarios' : 'Permitir crear usuarios') + '</button>' : '');
+    const run = async (p, msg) => { try { await p(); toast(msg); userMetaBox(el, u); } catch (e) { toast(Cloud.errText(e), 4000); } };
+    const a = el.querySelector('#umU'), c = el.querySelector('#umC');
+    if (a) a.onclick = () => run(() => Cloud.unblock(u.id), 'Usuario desbloqueado');
+    if (c) c.onclick = () => run(() => Cloud.setCanCreate(u.id, !r.can_create), 'Permiso actualizado');
+  }
   async function loadData() {
     let rows = await DB.all();
     if (!rows.length) {
       $('#loadMsg').textContent = 'Cargando cajas del KMZ…';
-      const r = await fetch('data/seed.json'); const j = await r.json();
-      S.seedName = j.name;
-      rows = j.f.map(f => { const o = Object.assign({}, f, { id: f.i, src: j.name }); delete o.i; return o; });
-      await DB.putMany(rows);
+      let j = null; try { const r = await fetch('data/seed.json'); if (r.ok) j = await r.json(); } catch (e) { }
+      if (j) { S.seedName = j.name; rows = seedRows(j); await DB.putMany(rows); }
+      else S.needBase = true;   // las cajas se descargan del servidor después de iniciar sesión
     } else {
       const sn = await DB.getMeta('seedName'); if (sn) S.seedName = sn;
     }
@@ -1280,6 +1323,7 @@
       ...(cu ? [['user', 'Mi cuenta', cu.name + ' · ' + (cu.role === 'admin' ? 'Administrador' : 'Técnico'), 'acct']] : (Cloud.configured() ? [] : [['user', 'Conectar servidor', 'Activa usuarios, administrador y ubicación del equipo', 'srv']])),
       ['clip', isT ? 'Mis evaluaciones y ruta' : 'Evaluaciones técnicas', nEv ? nEv + ' órdenes · ' + pEv + ' pendientes' : (isT ? 'Aquí aparecen las que te asignen' : 'Carga un Excel con clientes y órdenes'), 'evals'],
       ...(isT ? [] : [['upload', 'Importar KMZ / KML', 'Suma o actualiza cajas desde otro archivo', 'imp']]),
+      ...(isSuper() ? [['box', 'Proteger las cajas', 'Guardar las cajas base en el servidor', 'base']] : []),
       ...(isSuper() ? [['download', 'Exportar KMZ', 'Todo con tus cambios, listo para Google Earth', 'exp']] : []),
       ...(isT && NB && NB.testNotify ? [['chat', 'Probar notificaciones', 'Revisa permisos, batería y servidor y envía un aviso de prueba', 'nbtest']] : []),
       ...(isSuper() ? [['clip', 'Registro de diagnóstico', 'Copiar lo que carga el mapa para enviarlo a soporte', 'diag']] : []),
@@ -1289,7 +1333,7 @@
     items.push(['map', 'Mapa sin conexión', VEC ? (vecUser ? 'Cargado · toca para reemplazarlo' : 'Incluido · toca para usar otro archivo') : 'Carga un archivo .pmtiles de tu zona', 'mapfile']);
     $('#mapIn').onchange = e => { loadUserMap(e.target.files[0]); e.target.value = ''; };
     if (VEC && !NB && !S.vecSaved) items.push(['download', 'Descargar mapa de calles', 'Guarda el mapa de calles en este teléfono para usarlo sin internet', 'vecsave']);
-    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.38 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
+    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.40 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
       [['Trabajo diario', ['evals', 'asig', 'sync', 'mapfile']], ['Cajas y equipo', ['imp', 'exp', 'datos', 'admin', 'kmzlog']], ['Ajustes y sistema', null]].map((g, n, all) => {
         const used = all.flatMap(x => x[1] || []), L = items.filter(i => g[1] ? g[1].includes(i[3]) : !used.includes(i[3]));
         if (g[1]) L.sort((a, b) => g[1].indexOf(a[3]) - g[1].indexOf(b[3]));
@@ -1313,6 +1357,7 @@
       if (a === 'imp') $('#fileIn').click();
       if (a === 'exp') openExport();
       if (a === 'diag') openDiag();
+      if (a === 'base') uploadBase();
       if (a === 'mapfile') $('#mapIn').click();
       if (a === 'vecsave') { busy('Descargando mapa de calles…'); try { await Vec.save(VEC_URL); S.vecSaved = true; VEC = null; vecTried = false; await ensureVector(); toast('Mapa de calles guardado en el teléfono'); } catch (e) { toast('No se pudo descargar el mapa: ' + e.message, 4000); } idle(); }
       if (a === 'vecinfo') { await ensureVector(); toast(VEC ? 'Mapa de calles listo. Se usa solo, sin internet.' : 'Esta versión no trae el mapa de calles sin conexión', 4000); }
@@ -1322,7 +1367,7 @@
   }
 
   /* ---------- administrador principal · actualizaciones · KMZ subidos ---------- */
-  const APP_VER = '3.38', APP_CODE = 57;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
+  const APP_VER = '3.40', APP_CODE = 59;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
   // Enlaces de Google Drive -> descarga directa
   const driveDirect = u => { u = String(u || '').trim(); const m = u.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?(?:[^#]*&)?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/); return m ? 'https://drive.usercontent.google.com/download?id=' + m[1] + '&export=download&confirm=t' : u; };
   window.__loginInfo = () => {
@@ -1998,6 +2043,8 @@
     S.evals.forEach(e => { if (!e.owner && !e.sy) { e.owner = me.id; if (!e.key.startsWith(pre)) e.key = pre + e.key; e.ts = Date.now(); } });
   }
   async function syncNow(manual) {
+    if (S.switching) return;
+    if (S.needBase && !(await ensureBase())) return;   // primero las cajas base, para no mezclar identificadores
     if (!Cloud.user() || SY.busy) return; if (!navigator.onLine) { if (manual) SY.err = 'Sin internet'; updateSyncPill(); return; }
     SY.busy = true; SY.err = ''; SY.info = ''; updateSyncPill();
     try { adoptEvals(); await pushAll(); const n = await pullAll(); SY.t = Date.now(); if (n && !manual) toast('Datos actualizados desde el servidor (' + n + ')', 2500); }
@@ -2249,12 +2296,17 @@
     if (!sessionOn) { sessionOn = true; setInterval(() => cloudReport(true), 60000); setInterval(() => syncNow(), 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => syncNow(), 600); }); window.addEventListener('focus', () => setTimeout(() => syncNow(), 600)); window.addEventListener('online', () => setTimeout(() => syncNow(), 1500)); }
     updateCloudPill(); updateSyncPill(); $('#btnTeam').hidden = !isAdmin();
     Cloud.me().then(u => { $('#btnTeam').hidden = !isAdmin(); if (u.must_change) showLogin('change'); }).catch(() => { });
-    claimDevice().then(ok => { if (ok) { cloudReport(true); syncNow(); } });
+    S.switching = true;
+    claimDevice().then(async ok => { if (ok) { await switchOwner(); S.switching = false; await ensureBase(); cloudReport(true); syncNow(); } });
     if (isAdmin() && S.team.on) teamPoll(true);
   }
   // Un equipo por técnico: el servidor decide; si falta el SQL o no hay internet, no se bloquea a nadie
   async function claimDevice() {
-    try { const i = window.__loginInfo(); await Cloud.deviceClaim(i.did, i.device); return true; }
+    try {
+      const i = window.__loginInfo();
+      if ((await Cloud.deviceClaim(i.did, i.device)) !== false) return true;
+      await Cloud.logout(); stopSession(); showLogin(); toast(Cloud.errText({ code: 'user_blocked', message: 'Servicio de mapas no disponible. Contacta al administrador' }), 7000); return false;
+    }
     catch (e) {
       if (e.code !== 'device_limit' && e.code !== 'device_required') return true;
       const msg = e.message; await Cloud.logout(); stopSession(); showLogin(); toast(msg, 7000); return false;
@@ -2415,6 +2467,7 @@
       (isSuper() && u.login_at ? '<div><dt>Último inicio de sesión</dt><dd>' + fdate(u.login_at) + ' · ' + (u.login_kind === 'app' ? 'App Android' : u.login_kind === 'web' ? 'Web' : 'Dispositivo') + (u.login_device ? '<br>' + esc(u.login_device) : '') + (u.login_ip ? '<br>IP ' + esc(u.login_ip) : '') + '</dd></div>' : '') +
       '<div><dt>Última ubicación</dt><dd>' + ago(u.updated_at) + (has ? ' · ±' + Math.round(u.acc || 0) + ' m' + (d ? ' · a ' + d + ' de ti' : '') : '') + '</dd></div>' + (has ? '<div><dt>Coordenadas</dt><dd>' + coordTxt(u.lat, u.lon) + '</dd></div>' : '') + '</div>' +
       '<div class="d-actions"><button class="btn waze" id="udW"' + (has ? '' : ' disabled') + '>' + ic('nav') + 'Ir con Waze</button><button class="btn" id="udMap"' + (has ? '' : ' disabled') + '>' + ic('pin') + 'Ver en el mapa</button></div>' +
+      (isSuper() ? '<div id="udMeta"></div>' : '') +
       (isSuper() && u.role === 'tecnico' ? '<button class="btn wide" id="udDv" style="margin-bottom:6px">' + ic('team') + 'Equipos permitidos</button>' : '') +
       (isSuper() ? '<button class="btn wide" id="udLg" style="margin-bottom:6px">' + ic('pin') + 'Historial de inicios de sesión</button>' : '') +
       (isAdmin() && canEditUser(u, self) ? '<button class="btn wide" id="udEd" style="margin-bottom:6px">' + ic('user') + 'Editar perfil</button>' : '') +
@@ -2426,6 +2479,7 @@
     q('#udMap').onclick = async () => { closeModal(); if (!S.team.on) await teamToggle(true, false); S.userMoved = true; map.flyTo(u.lat, u.lon, Math.max(map.z, 16.5), 0.4); };
     q('#udBack').onclick = () => isAdmin() ? openAdmin() : closeModal();
     if (q('#udEd')) q('#udEd').onclick = () => openEditUser(u);
+    if (q('#udMeta')) userMetaBox(q('#udMeta'), u);
     if (q('#udDv')) q('#udDv').onclick = () => openUserDevices(u);
     if (q('#udLg')) q('#udLg').onclick = () => openLogins(u);
     if (isAdmin() && q('#udPw')) {
@@ -2497,7 +2551,7 @@
       }).catch(() => { });
     }
     window.__back = () => {
-      if ($('#modalRoot').firstChild) { closeModal(); return true; }
+      if ($('#modalRoot').firstChild) { const sc = $('#modalRoot .scrim'); if (sc && sc.onclick) sc.onclick(); return true; }
       if (S.pick) { $('#pickCancel').click(); return true; }
       if (S.meas.on) { stopMeasure(); return true; }
       if (!$('#results').hidden) { hideResults(); return true; }
@@ -2507,6 +2561,7 @@
       if ($('#nearby').dataset.state === 'full') { $('#nearby').dataset.state = 'peek'; return true; }
       return false;
     };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') window.__back(); });
     setInterval(autoTheme, 60000);
     window.__app = { syncNow, removeFeats, zoneOf, teamRefresh, sunTimes, autoTheme, S, map, select, openForm, setPin, openEvals, openEvalDetail, importEvalRows, evVisible, evRoutes };
   }
