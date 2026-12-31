@@ -75,3 +75,11 @@ body:has(#modalRoot .modal) #toast{bottom:auto;top:calc(12px + var(--safe-t))}
 .swatches{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 16px}
 .swatches button{width:42px;height:42px;border-radius:50%;border:3px solid transparent}
 .swatches button.on{border-color:var(--text)}
+
+/* líneas en lista vertical: el panel crece hacia arriba y nunca se desplaza en horizontal */
+#measureBar{overflow-x:hidden;overflow-y:auto;max-height:calc(100% - 90px)}
+#measureBar #mLines{flex:1 1 100%;flex-direction:column;overflow:visible;gap:6px;min-width:0}
+#measureBar #mLines button{width:100%;justify-content:flex-start;text-align:left;white-space:normal;border-radius:12px;min-height:40px;height:auto;line-height:1.35}
+#measureBar #mLines button.add{justify-content:center;border-style:dashed}
+#mLines i{flex:none}
+.mline{flex:1 1 100%}

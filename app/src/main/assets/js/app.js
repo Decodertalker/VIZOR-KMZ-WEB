@@ -1040,9 +1040,34 @@
   const curLen = i => i === S.meas.cur ? traceLen() : lineLen(S.meas.lines[i].pts);
   function pickLine(i) { stopLive(); S.meas.cur = i; S.meas.sel = null; updateMeasure(); }
   function addLine() {
-    stopLive(); const M = S.meas, used = M.lines.map(l => l.c);
-    let c = LINE_COLORS.findIndex((x, i) => !used.includes(i)); if (c < 0) c = M.lines.length % LINE_COLORS.length;
-    M.lines.push({ pts: [], c, name: '' }); pickLine(M.lines.length - 1); toast('Nueva línea: toca el mapa para marcarla', 2200);
+    stopLive();
+    const m = modal('<h3>Nueva línea</h3><label class="field"><span>ETIQUETA (OPCIONAL)</span><input id="nlN" maxlength="40" placeholder="Ej. Cliente nuevo 23/24"></label>' +
+      '<label class="field"><span>OTRA UBICACIÓN (OPCIONAL)</span><input id="nlU" placeholder="Coordenadas, enlace de Maps o nombre de caja"></label>' +
+      '<p class="lead">Si la dejas vacía, marcas la línea donde estás viendo el mapa.</p><div class="btnrow"><button class="btn" id="nlC">Cancelar</button><button class="btn accent" id="nlOk">Agregar</button></div>');
+    m.querySelector('#nlC').onclick = closeModal;
+    m.querySelector('#nlOk').onclick = async () => {
+      const name = m.querySelector('#nlN').value.trim(), txt = m.querySelector('#nlU').value.trim();
+      let at = null;
+      if (txt) {
+        at = await findPlace(txt);
+        if (!at) { toast('No reconocí esa ubicación. Pega coordenadas como 13.0871, -86.3565', 4500); return; }
+      }
+      const M = S.meas, used = M.lines.map(l => l.c);
+      let c = LINE_COLORS.findIndex((x, i) => !used.includes(i)); if (c < 0) c = M.lines.length % LINE_COLORS.length;
+      // si la única línea está vacía y sin etiqueta, se aprovecha en vez de dejarla colgada
+      const empty = M.lines.length === 1 && !M.lines[0].pts.length && !M.lines[0].name;
+      if (empty) c = M.lines[0].c; else M.lines.push({ pts: [], c, name: '' });
+      M.cur = M.lines.length - 1; M.lines[M.cur].name = name; M.sel = null;
+      if (at) { M.pts.push([at.lon, at.lat]); M.saved = false; }
+      closeModal(); updateMeasure();
+      if (at) { S.follow = false; map.flyTo(at.lat, at.lon, Math.max(map.z, 18), 0.4); }
+      toast(at ? 'Línea iniciada en esa ubicación: toca el mapa para continuar' : 'Toca el mapa para marcar la nueva línea', 2800);
+    };
+  }
+  async function findPlace(txt) {
+    const g = Geo.parse(txt); if (g && g.lat != null) return { lat: g.lat, lon: g.lon };
+    const box = S.pts.find(f => norm(f.n) === norm(txt)); if (box) return { lat: box.c[1], lon: box.c[0] };
+    return null;
   }
   function editLine() {
     const M = S.meas, i = M.cur, l = M.lines[i]; let c = l.c;
@@ -1055,7 +1080,7 @@
   }
   function lineChips() {
     const M = S.meas;
-    $('#mLines').innerHTML = M.lines.map((l, i) => '<button data-l="' + i + '" class="' + (i === M.cur ? 'on' : '') + '"><i style="background:' + lineColor(l) + '"></i>' + esc(lineName(l, i)) + ' · ' + mTxt(curLen(i)) + '</button>').join('') + '<button data-l="add">+ Línea</button>';
+    $('#mLines').innerHTML = M.lines.map((l, i) => '<button data-l="' + i + '" class="' + (i === M.cur ? 'on' : '') + '"><i style="background:' + lineColor(l) + '"></i>' + esc(lineName(l, i)) + ' · ' + mTxt(curLen(i)) + '</button>').join('') + '<button data-l="add" class="add">+ Agregar línea</button>';
     $('#mName').textContent = 'Etiqueta y color';
     const all = M.lines.reduce((t, l, i) => t + curLen(i), 0);
     $('#mAll').hidden = M.lines.length < 2; $('#mAll').textContent = 'Todas las líneas: ' + mTxt(all);
@@ -1483,7 +1508,7 @@
     if (linksPending()) items.push(['nav', 'Abrir enlaces en la app', 'Para que las mediciones compartidas abran aquí', 'links']);
     $('#mapIn').onchange = e => { loadUserMap(e.target.files[0]); e.target.value = ''; };
     if (VEC && !NB && !S.vecSaved) items.push(['download', 'Descargar mapa de calles', 'Guarda el mapa de calles en este teléfono para usarlo sin internet', 'vecsave']);
-    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.45 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
+    const m = modal('<h3>Vizor G <small style="font-size:12px;color:var(--muted);font-weight:500">v3.46 · ' + esc((BASES[S.base] || {}).label || 'mapa') + '</small></h3><div class="kpis"><div class="stat"><small>Cajas</small><b>' + S.pts.length.toLocaleString('es') + '</b></div><div class="stat"><small>Nuevas</small><b>' + nNew + '</b></div><div class="stat"><small>Editadas</small><b>' + nEd + '</b></div></div>' +
       [['Trabajo diario', ['evals', 'asig', 'sync', 'mapfile']], ['Cajas y equipo', ['imp', 'exp', 'datos', 'admin', 'kmzlog']], ['Ajustes y sistema', null]].map((g, n, all) => {
         const used = all.flatMap(x => x[1] || []), L = items.filter(i => g[1] ? g[1].includes(i[3]) : !used.includes(i[3]));
         if (g[1]) L.sort((a, b) => g[1].indexOf(a[3]) - g[1].indexOf(b[3]));
@@ -1518,7 +1543,7 @@
   }
 
   /* ---------- administrador principal · actualizaciones · KMZ subidos ---------- */
-  const APP_VER = '3.45', APP_CODE = 64;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
+  const APP_VER = '3.46', APP_CODE = 65;   // APP_CODE = versionCode de esta versión (igual que app/build.gradle)
   // Enlaces de Google Drive -> descarga directa
   const driveDirect = u => { u = String(u || '').trim(); const m = u.match(/^https:\/\/(?:drive|docs)\.google\.com\/(?:file\/d\/|open\?(?:[^#]*&)?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/); return m ? 'https://drive.usercontent.google.com/download?id=' + m[1] + '&export=download&confirm=t' : u; };
   window.__loginInfo = () => {

@@ -12,4 +12,4 @@ window.CAJAS_GKEY = 'AIzaSyA0rd1C0B9gf9WSTdmzuMgjPqI3NMkEa84';
 window.CAJAS_GMAPID = '';
 
 /* Dirección pública de la web (para los enlaces compartidos). El APK la recibe al compilar en GitHub. */
-window.CAJAS_WEB_URL = '';
+window.CAJAS_WEB_URL = 'https://decodertalker.github.io/VIZOR-KMZ-WEB/';
